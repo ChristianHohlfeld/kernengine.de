@@ -1670,7 +1670,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
       if (path === "/v1/jobs" && request.method() === "POST") {
         // What the service's validate() takes of a job (lehrer_remote.py), as far as the panel sets it.
         const body = request.postDataJSON(), bad = [];
-        if (Object.keys(body).some(k => !["id", "build", "task", "iterations", "envs", "seed", "initStd", "learningRate", "servo", "robotMass", "robotToes", "goOnFrom", "endAfterPasses", "endNotBefore"].includes(k))) bad.push("fields");
+        if (Object.keys(body).some(k => !["id", "build", "task", "iterations", "envs", "seed", "initStd", "learningRate", "servo", "robotMass", "robotToes", "robotHead", "goOnFrom", "endAfterPasses", "endNotBefore"].includes(k))) bad.push("fields");
         if (body.build !== await build()) bad.push("build");
         if (!["jump", "stand", "velocity", "standup", "velstand"].includes(body.task) && !/^(motion|scenario):\{/.test(body.task)) bad.push("task");
         if (!Number.isInteger(body.envs) || body.envs < 1 || body.envs > 73) bad.push("envs");

@@ -335,6 +335,22 @@ f32 duck_build_factor(i32 link, f32 total) {
   if (here == 0 || all == 0) return 1.0f;
   return 1.0f + (total - duck_model_mass()) * static_cast<f32>(here) / static_cast<f32>(all) / kDuckLinks[link].mass;
 }
+// The links the neck's first joint carries: neck, head and the beak (kDuckLinks' order).
+constexpr i32 kNeckLink = 6, kHeadLink = 9;
+bool duck_head_link(i32 link) { return (link >= kNeckLink && link <= kHeadLink) || link == kMouthLink; }
+f32 duck_head_as_built(f32 total) {
+  f32 m = 0;
+  for (i32 i = 0; i < kLinkCount; ++i) if (duck_head_link(i)) m += kDuckLinks[i].mass * duck_build_factor(i, total);
+  return m;
+}
+// The same factor for a robot whose head was weighed too (ServoProfile::robot_head): what differs is the head's own
+// link's, and the trunk has that much less.
+f32 duck_link_factor(i32 link, f32 total, f32 head) {
+  const f32 built = duck_build_factor(link, total);
+  if (head <= 0 || (link != 0 && link != kHeadLink)) return built;
+  const f32 more = head - duck_head_as_built(total);
+  return built + (link == 0 ? -more : more) / kDuckLinks[link].mass;
+}
 // What a robot nothing is drawn for weighs with this profile: weighed, the middle of the range, or the model's (0).
 f32 duck_build_mass(const ServoProfile& p) {
   if (p.robot_mass > 0) return p.robot_mass;
@@ -363,7 +379,7 @@ DuckBalance duck_balance(const ServoProfile& p) {
   const f32 total = duck_build_mass(p);
   f32 mass = 0, x = 0, z = 0, trunk = 0;
   for (i32 i = 0; i < kLinkCount; ++i) {
-    const f32 m = kDuckLinks[i].mass * duck_build_factor(i, total);
+    const f32 m = kDuckLinks[i].mass * duck_link_factor(i, total, p.robot_head);
     if (i == 0) trunk = m;
     mass += m;
     x += m * (kDuckLinks[i].pos.x + kDuckLinks[i].com.x);
@@ -371,6 +387,8 @@ DuckBalance duck_balance(const ServoProfile& p) {
   }
   b.com = b.model = x / mass;
   b.height = z / mass;
+  b.head_model = duck_head_as_built(total);
+  b.head = p.robot_head > 0 ? p.robot_head : b.head_model;
   if (p.robot_toes > 0 && p.robot_mass > 0) {
     b.com = b.heel + p.robot_toes / p.robot_mass * (b.toe - b.heel);
     b.trunk_shift = (b.com - b.model) * mass / trunk;
@@ -388,6 +406,33 @@ bool duck_balance_fits(const ServoProfile& p, std::string* why) {
   return true;
 }
 
+bool duck_head_fits(const ServoProfile& p, std::string* why) {
+  const auto no = [&](const char* text) { if (why) *why = text; return false; };
+  if (!(p.robot_mass > 0)) return no("the whole duck's weight comes first");
+  // (150 g: less than its servos and shell; and the trunk keeps 80 g: its board and battery)
+  const f32 trunk = kDuckLinks[0].mass * duck_link_factor(0, p.robot_mass, p.robot_head);
+  if (p.robot_head < 0.15f || trunk < 0.08f) return no("a Micro Duck's head does not weigh that: measure again");
+  return true;
+}
+f32 duck_head_mass(f32 total, f32 toes, f32 neck, f32 toes_forward, f32 neck_forward) {
+  f32 heel = 0, toe = 0;
+  duck_sole_ends(heel, toe);
+  // How far forward a link's centre of mass goes about the neck's joint (its axis is -y: a positive angle leans the head back).
+  const auto way = [&](i32 link) {
+    const Vec3 at = kDuckLinks[link].pos + kDuckLinks[link].com - kDuckLinks[kNeckLink].pos;
+    const auto forward = [&](f32 q) {
+      const f32 lean = (q - kDuckLinks[kNeckLink].home) * kDuckLinks[kNeckLink].axis.y;   // about +y: forward
+      return at.x * std::cos(lean) + at.z * std::sin(lean);
+    };
+    return forward(neck_forward) - forward(neck);
+  };
+  const f32 head_way = way(kHeadLink);
+  if (!(total > 0) || head_way < 0.005f) return 0;
+  // What the scale shows more is all the links the neck carries, each by its way; what the model's do not explain is the head's own.
+  f32 left = (toes_forward - toes) * (toe - heel);
+  for (i32 i = 0; i < kLinkCount; ++i) if (duck_head_link(i)) left -= kDuckLinks[i].mass * duck_build_factor(i, total) * way(i);
+  return duck_head_as_built(total) + left / head_way;
+}
 f32 duck_toes_level(f32 mass, f32 toes, f32 lean) {
   if (!(mass > 0) || !(toes > 0)) return 0;
   ServoProfile p;
@@ -566,7 +611,7 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
       if (r.kind < 0 && r.ankle == link) { base = r.inertia; base_mass = r.mass; }
   // A robot built with this servo weighs differently where its servos sit (duck_build_factor): from
   // the model's numbers each time, so that another profile set later leaves nothing of this one.
-  const f32 built = duck_build_factor(link, p.robot_mass);
+  const f32 built = duck_link_factor(link, p.robot_mass, p.robot_head);
   a->body->mass = base_mass * built * s3;
   for (int k = 0; k < 6; ++k) a->body->inertia[k] = base[k] * built * s5;
   if (link == 0) {

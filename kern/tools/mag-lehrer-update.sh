@@ -196,6 +196,8 @@ if "robotMass" in order:
     job["robotMass"] = order["robotMass"]   # the built robot's weight, weighed, kg (kern_lehrer --masse)
 if "robotToes" in order:
     job["robotToes"] = order["robotToes"]   # ... and what of it stands on the front ends of its soles, kg (--zehen)
+if "robotHead" in order:
+    job["robotHead"] = order["robotHead"]   # ... and what of it the head is, kg (--kopf)
 if "endAfterPasses" in order:
     job["endAfterPasses"] = order["endAfterPasses"]   # it ends after so many passed networks in a row (mag-bericht.sh)
 if "endNotBefore" in order:

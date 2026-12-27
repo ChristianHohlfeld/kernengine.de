@@ -320,7 +320,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","goOnFrom","startFrom","endAfterPasses","endNotBefore"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","goOnFrom","startFrom","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -387,6 +387,12 @@ def validate(data, build, workers):
         if mass is None or type(toes) not in (int,float) or not math.isfinite(toes) or not 0 < toes < mass:
             raise ValueError("invalid robotToes")
         cfg["robotToes"] = toes
+    # ... and what of it the head is, with neck and beak (kg; kern_lehrer --kopf).
+    head = data.get("robotHead")
+    if head is not None:
+        if mass is None or type(head) not in (int,float) or not math.isfinite(head) or not 0 < head < mass:
+            raise ValueError("invalid robotHead")
+        cfg["robotHead"] = head
     # Another training whose learner goes on in this one (kern_lehrer --weiter-von): the job it is
     # (as a job that goes on from one keeps it), or the jobs it may be (as it is asked for:
     # POST /v1/jobs picks among them, carry_from).
@@ -672,7 +678,7 @@ class Job:
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
-                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen")):
+                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
                             # One's own servo is its profile file (validate: the name is one of this checkout's).
@@ -927,7 +933,7 @@ class Handler(BaseHTTPRequestHandler):
             # them it checks and how often, the robots (the servos by name, one's own by their profiles here), and
             # the ducks a worker may have.
             self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True,
-                                balance=True,tasks=list(TASKS),checkedTasks=list(CHECKED_TASKS),checkEvery=CHECK_EVERY,servos=list(SERVOS),ownServos=own_servos(),
+                                balance=True,head=True,tasks=list(TASKS),checkedTasks=list(CHECKED_TASKS),checkEvery=CHECK_EVERY,servos=list(SERVOS),ownServos=own_servos(),
                                 envsMax=max(1,DUCKS//server.workers)));return
         with server.job_lock:
             job=server.job

@@ -118,7 +118,8 @@ class RemoteTest(unittest.TestCase):
         # (... and what of it stands on its toes: kilograms, less than the whole, and only with the weight)
         self.assertNotIn("robotToes",remote.validate({**self.body,"robotMass":0.812},BUILD,4))
         self.assertEqual(remote.validate({**self.body,"servo":"hd1910","robotMass":0.812,"robotToes":0.31},BUILD,4)["robotToes"],0.31)
-        for bad in ({"robotToes":0.31},{"robotMass":0.812,"robotToes":0.9},{"robotMass":0.812,"robotToes":310},{"robotMass":0.812,"robotToes":"0.31"},{"robotMass":0.812,"robotToes":0}):
+        self.assertEqual(remote.validate({**self.body,"servo":"hd1910","robotMass":0.782,"robotToes":0.31,"robotHead":0.38},BUILD,4)["robotHead"],0.38)
+        for bad in ({"robotHead":0.38},{"robotMass":0.782,"robotHead":0.8},{"robotMass":0.782,"robotHead":"0.38"},{"robotToes":0.31},{"robotMass":0.812,"robotToes":0.9},{"robotMass":0.812,"robotToes":310},{"robotMass":0.812,"robotToes":"0.31"},{"robotMass":0.812,"robotToes":0}):
             self.assertEqual(self.request("/v1/jobs",{**self.body,**bad})[0],400)
         # (a training that ends after so many passed networks in a row: a count, nothing else)
         self.assertNotIn("endAfterPasses",remote.validate(self.body,BUILD,4))
@@ -669,7 +670,7 @@ class RemoteTest(unittest.TestCase):
         # passes for mag-bericht.sh (which reads them from /v1/current and asks the training to end).
         argv=self.root/"argv"
         Path(self.server.binary).write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
-        body={**self.body,"task":"velocity","servo":"hd1910","robotMass":0.82,"robotToes":0.31,"endAfterPasses":3}
+        body={**self.body,"task":"velocity","servo":"hd1910","robotMass":0.82,"robotToes":0.31,"robotHead":0.36,"endAfterPasses":3}
         code,_,job=self.request("/v1/jobs",body)
         self.assertEqual(code,200)
         self.assertEqual(job["taskKind"],"velocity")
@@ -678,7 +679,7 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.request("/v1/jobs",body)[2]["id"],self.id)   # (posted twice: the same job)
         self.wait(lambda d:d["state"]=="running" and argv.exists())
         line=argv.read_text().splitlines()[-1]
-        for said in ("--task velocity","--profil hd1910","--masse 0.82","--zehen 0.31"):
+        for said in ("--task velocity","--profil hd1910","--masse 0.82","--zehen 0.31","--kopf 0.36"):
             self.assertIn(said,line)
         self.assertNotIn("endAfterPasses",line)   # (the trainer does not end itself: mag's check asks)
         self.assertEqual(self.request("/v1/current")[2]["config"]["endAfterPasses"],3)

@@ -16718,8 +16718,45 @@ TEST(micro_duck_built_with_hd1910_weighs_what_its_profile_says) {
     game::set_micro_duck_servos(b, duck, weighed);
     CHECK(b.find(duck)->body->center_of_mass.x == w.find(duck)->body->center_of_mass.x);
   }
+  // Its head, weighed too: heavier in the head's own link, the trunk lighter by it, the whole as it was. And weighed as the
+  // panel does it: what stands on the toes with the neck where it is and leant forward gives the head's weight back.
+  for (const f32 head_mass : {0.26f, 0.34f, 0.40f}) {
+    game::ServoProfile crowned = weighed;
+    crowned.robot_head = head_mass;
+    CHECK(game::duck_head_fits(crowned));
+    game::Level b = stock;
+    game::set_micro_duck_servos(b, duck, crowned);
+    CHECK(std::fabs(weigh(b, duck) - 0.812f) < 1e-5f);
+    const f32 s = game::kWalkerScale, neck_home = 0.34906585f;
+    const Vec3 at = b.find(duck + 6)->transform.position;
+    // (the neck's links turned forward by `lean` about its joint; the sum is over the bodies themselves)
+    const auto toes = [&](f32 lean) {
+      f64 m = 0, x = 0, crown = 0;
+      for (game::ActorId k = 0; k < 16; ++k) {
+        const game::Actor* a = b.find(duck + k);
+        const f64 mass = a->body->mass / (s * s * s);
+        Vec3 c = a->transform.position + a->body->center_of_mass;
+        if ((k >= 6 && k <= 9) || k == 15) {
+          const Vec3 r = c - at;
+          c.x = at.x + r.x * std::cos(lean) + r.z * std::sin(lean);
+          crown += mass;
+        }
+        m += mass;
+        x += mass * (c.x - b.find(duck)->transform.position.x) / s;
+      }
+      CHECK(std::fabs(crown - static_cast<f64>(head_mass)) < 1e-5);
+      return static_cast<f32>(m * (x / m - as_built.heel) / (as_built.toe - as_built.heel));
+    };
+    const f32 found = game::duck_head_mass(0.812f, toes(0), neck_home, toes(0.436f), neck_home - 0.436f);
+    CHECK(std::fabs(found - head_mass) < 1e-3f);
+    game::ServoProfile kept;
+    CHECK(game::servo_profile_from_json(game::to_json(crowned), kept) && kept.robot_head == head_mass);
+  }
   // What cannot be is refused, with the reason: more than the whole, no weight, a reading in the wrong place.
   std::string why;
+  game::ServoProfile light = weighed;
+  light.robot_head = 0.05f;
+  CHECK(!game::duck_head_fits(light, &why) && why.find("measure again") != std::string::npos);
   game::ServoProfile slip = weighed;
   slip.robot_toes = 0.9f;
   CHECK(!game::duck_balance_fits(slip, &why) && why.find("a part of the whole") != std::string::npos);

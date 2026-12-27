@@ -1229,7 +1229,7 @@ class Daemon {
     move.on = false;
     ops->finish_move(move.goals);
   }
-  void stop_move() { move.on = false; held = Held{}; }
+  void stop_move() { move.on = false; held = Held{}; weighed.on = false; }
 
   /// Why this daemon may not be replaced now: a servo has its torque on (read back, all 15), or one that was switched on
   /// does not answer. The new daemon would find a stiff duck nobody watches meanwhile. (No servo at all: no power on them.)
@@ -2396,13 +2396,18 @@ class Daemon {
   static constexpr f64 kNetworkBackMm = -2, kNetworkForwardMm = 6;
   /// What a scale shows under the front ends of its soles while it stands stiff in its standing pose, as it would
   /// were it level: its own IMU says how far it leans (a degree is 35 g). "" and `level`, or why it cannot be taken now.
-  std::string toes_level(f64 mass, f64 shown, f64& level) {
+  /// `pose`: "stand", or "neck" - the same with the neck leant forward, for the head's weight (neck_out). `neck`: where the
+  /// neck's first joint was then (rad).
+  std::string toes_level(f64 mass, f64 shown, f64& level, f64& neck, const char* pose_key = "stand") {
     if (!(mass > 0)) return "the whole duck's weight comes first";
-    if (brain.on || held.key != "stand" || move.on || ops->halted) return "press Hold the standing pose first: it is weighed stiff";
+    if (brain.on || held.key != pose_key || move.on || ops->halted)
+      return held.key == pose_key && move.on ? "it is still moving: a moment" : std::string_view(pose_key) == "neck" ? "press Lean the head forward first" : "press Hold the standing pose first: it is weighed stiff";
     if (!cal.imu_mount_verified) return "calibrate first: the IMU says how level it stands";
     std::vector<ServoState> st;
     const Value pose = held_state(bus->states(Span<const u8>(present), st), st);
-    if (pose["missing"].size() || !pose["worst_deg"].is_number() || pose["worst_deg"].as_number() > 3) return "it does not stand in its standing pose: press Hold the standing pose again";
+    neck = 0;
+    for (std::size_t k = 0; k < present.size(); ++k) if (present[k] == kNeckId && k < st.size()) neck = raw_to_rad(*cal.joint(kNeckId), st[k].pos);
+    if (pose["missing"].size() || !pose["worst_deg"].is_number() || pose["worst_deg"].as_number() > (std::string_view(pose_key) == "neck" ? 6 : 3)) return "it does not stand in its standing pose: press Hold the standing pose again";
     Robot looks(*bus, with_ranges());
     f64 g[3] = {};
     i32 read = 0;
@@ -2427,14 +2432,44 @@ class Daemon {
   /// and what a duck with these servos may weigh (the HD-1910 profile: the model with the heavier servos up
   /// to the build Kern trains for). Nothing is judged here: a weight outside is checked with the Lehrer
   /// (kern_lehrer --eval --masse, docs/roboter.md).
-  Value weight_view(const Value* set = nullptr, const Value* toes = nullptr) {
+  /// The head's weight without taking it apart (servo.h: duck_head_mass): after the reading at its toes the duck, untouched,
+  /// leans its neck forward by up to 25 degrees; the front scale then carries more, by what the head weighs.
+  static constexpr u8 kNeckId = 30;
+  static constexpr f64 kNeckLean = 25 * 3.14159265358979 / 180;
+  struct Weighed { bool on = false; f64 toes = 0, neck = 0; } weighed;   // the reading at the toes, while it stands there since
+  std::string neck_out() {
+    if (brain.on || held.key != "stand" || move.on || ops->halted || !weighed.on) return "first what the scale shows under its toes, then the head: both without touching the duck in between";
+    const Weighed first = weighed;
+    Goals goals = held.goals, neck;
+    // (never so far that it could tip over its toes: the middle of its weight stays a centimetre behind them)
+    game::ServoProfile mine = game::hd1910_profile();
+    const Value w = weight_view();
+    mine.robot_mass = static_cast<f32>(w["kg"].as_number());
+    mine.robot_toes = static_cast<f32>(first.toes);
+    const game::DuckBalance b = game::duck_balance(mine);
+    const f64 room = b.toe - 0.010 - b.com, way = 0.016 * mine.robot_mass / 0.782;   // (25 degrees of a head of 400 g)
+    if (room < 0.4 * way) return "its weight sits too far forward for that: the head cannot be weighed by leaning it out";
+    const f64 lean = kNeckLean * std::min(1.0, room / way);
+    const JointCalibration* j = cal.joint(kNeckId);
+    if (!j) return "the neck is not calibrated";
+    for (auto& [id, to] : goals) if (id == kNeckId) { to = static_cast<i32>(std::lround(rad_to_raw(*j, first.neck - lean))); neck.push_back({id, to}); }   // (a negative angle is forward)
+    if (neck.empty()) return "the neck does not answer";
+    if (const std::string why = start_move(neck, 2.5, true, 30); !why.empty()) return why;
+    held.key = "neck";
+    held.goals = goals;
+    weighed = first;
+    log("move", "info", "the neck leans forward, to weigh the head");
+    return "";
+  }
+  Value weight_view(const Value* set = nullptr, const Value* toes = nullptr, const Value* head = nullptr) {
     Value rec;
     if (!json::parse(read_text(state_dir + "/onboarding.json"), rec) || !rec.is_object()) rec = Value::object();
-    if (set || toes) {
+    if (set || toes || head) {
       // (another weight is another duck: where it sat before is not where it sits now)
-      if (set && !(rec["weight_kg"].is_number() && rec["weight_kg"].as_number() == set->as_number())) rec.set("toes_kg", Value());
+      if (set && !(rec["weight_kg"].is_number() && rec["weight_kg"].as_number() == set->as_number())) { rec.set("toes_kg", Value()); rec.set("head_kg", Value()); }
       if (set) rec.set("weight_kg", set->as_number());
-      if (toes) rec.set("toes_kg", toes->as_number());
+      if (toes) { rec.set("toes_kg", toes->as_number()); rec.set("head_kg", Value()); }   // (the head follows it, on the same spot)
+      if (head) rec.set("head_kg", head->as_number());
       mkdirs(state_dir);
       write_file_atomic(state_dir + "/onboarding.json", json::stringify(rec, 1));
     }
@@ -2447,6 +2482,9 @@ class Daemon {
       mine.robot_toes = static_cast<f32>(rec["toes_kg"].as_number());
       const game::DuckBalance b = game::duck_balance(mine);
       v.set("toes_kg", rec["toes_kg"].as_number());
+      v.set("head_model_kg", std::round(static_cast<f64>(b.head_model) * 1000) / 1000);
+      if (rec["head_kg"].is_number()) v.set("head_kg", rec["head_kg"].as_number());
+      v.set("head_ready", weighed.on && !ops->halted && (held.key == "stand" || held.key == "neck"));   // (the duck stands where it was weighed)
       v.set("forward_mm", std::round(static_cast<f64>(b.com - b.model) * 10000) / 10);
       v.set("network_back_mm", kNetworkBackMm);
       v.set("network_forward_mm", kNetworkForwardMm);
@@ -2785,10 +2823,34 @@ class Daemon {
         const Value kg = weight_view()["kg"];
         f64 level = 0;
         if (!m["toes_kg"].is_number()) return refuse("what the scale shows under the front ends of its soles, in kg");
-        if (const std::string why = toes_level(kg.is_number() ? kg.as_number() : 0, m["toes_kg"].as_number(), level); !why.empty()) return refuse(why);
+        f64 neck = 0;
+        if (const std::string why = toes_level(kg.is_number() ? kg.as_number() : 0, m["toes_kg"].as_number(), level, neck); !why.empty()) return refuse(why);
         const Value taken = std::round(level * 10000) / 10000;
+        weighed = Weighed{true, level, neck};
         r.set("weight", weight_view(nullptr, &taken));
         log("system", "info", "where the duck's weight sits is noted");
+        return r;
+      }
+      if (m["head"].as_string() == "out") {
+        if (const std::string why = neck_out(); !why.empty()) return refuse(why);
+        r.set("weight", weight_view());
+        return r;
+      }
+      // {head_toes_kg}: what the scale shows with the neck leant forward (neck_out): what the head weighs
+      if (m.has("head_toes_kg")) {
+        if (!weighed.on) return refuse("first what the scale shows under its toes, then the head: both without touching the duck in between");
+        if (!m["head_toes_kg"].is_number()) return refuse("what the scale shows under the front ends of its soles, in kg");
+        const f64 kg = weight_view()["kg"].as_number();
+        f64 level = 0, neck = 0;
+        if (const std::string why = toes_level(kg, m["head_toes_kg"].as_number(), level, neck, "neck"); !why.empty()) return refuse(why);
+        game::ServoProfile mine = game::hd1910_profile();
+        mine.robot_mass = static_cast<f32>(kg);
+        mine.robot_head = game::duck_head_mass(static_cast<f32>(kg), static_cast<f32>(weighed.toes), static_cast<f32>(weighed.neck), static_cast<f32>(level), static_cast<f32>(neck));
+        std::string why;
+        if (!game::duck_head_fits(mine, &why)) return refuse(why + " (" + std::to_string(std::lround(mine.robot_head * 1000)) + " g)");
+        const Value taken = std::round(static_cast<f64>(mine.robot_head) * 1000) / 1000;
+        r.set("weight", weight_view(nullptr, nullptr, &taken));
+        log("system", "info", "the head weighs " + std::to_string(std::lround(mine.robot_head * 1000)) + " g, neck and beak included");
         return r;
       }
       r.set("weight", weight_view());

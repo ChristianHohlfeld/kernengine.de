@@ -129,6 +129,23 @@ Ein Akku von 100 g, 3 cm weiter hinten, macht knapp 4 mm. Liegt der Schwerpunkt 
 in der Ente zu verschieben sind. Das ist der schnellste Weg. Geht es nicht: **„Für diese Ente trainieren“** (Schritt 8). Ob ein
 Training einen weit verschobenen Schwerpunkt ausgleicht, ist nicht gemessen.
 
+3. **Der Kopf**, direkt danach, ohne die Ente zu berühren: „Kopf vorbeugen“ – nur der Hals neigt sich um bis zu 25° –, noch
+   mal ablesen, eintragen. Was vorn mehr steht, ist das Gewicht des Kopfes mal dem Weg, den sein Schwerpunkt gemacht hat
+   (`game::duck_head_mass`); 1 g mehr auf der Waage sind rund 1,4 g Kopf. Gemeint ist alles ab dem Halsgelenk, mit Schnabel.
+
+**Was der Kopf wiegen darf** *[gemessen 27.12.2026, simuliert, 0,782 kg, `--kopf`; im Modell 295 g]*:
+
+| Kopf | eingebautes velstand |
+|---|---|
+| 340 g | **besteht**: 0,24 m/s, 2 von 32 Stürzen, 63 von 64 auf |
+| 340 g, Schwerpunkt 5 mm weiter hinten | läuft 0,04 m/s, 58 von 64 auf |
+| 380 g | 15 von 32 Stürzen; liegt der Schwerpunkt, wo das Modell ihn hat, 5 von 32 |
+| 410 g | 21 von 32 Stürzen, kommt nicht hoch |
+
+Mit 380 g fallen auch die beiden Netze, von denen das eine lernt: der Läufer in 19 von 32 Episoden, `alpha_stand` steht so in
+46 von 64 auf. „Für diese Ente trainieren“ gibt es darum mit schwerem Kopf nicht; dann braucht es erst ein Lauf- und ein
+Aufstehtraining für diese Ente, danach das eine Netz. Ob das einen so schweren Kopf ausgleicht, ist nicht gemessen.
+
 Das Gesamtgewicht verzeiht mehr: Das eingebaute velstand besteht von 0,75 bis 0,90 kg, bei 1,00 kg nicht (docs/walker.md).
 
 ## 7. Servo nachmessen (empfohlen, vor dem ersten Lauf auf dem Boden)

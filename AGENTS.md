@@ -271,6 +271,10 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    Die Karte führt der Reihe nach: kalibriert → „Stehposition halten“ → wiegen → Start. Vorher sagte sie nach dem
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
+   **Der Kopf wird mitgewogen** (27.12.2026; Chris: „der Kopf ist wesentlich schwerer … haut sie auf den Hinterkopf“): Profil
+   `robotHead`, `kern_lehrer --kopf`, Panel „Kopf vorbeugen“ (`op: "weight"`, `head`, `head_toes_kg`). Mit 380 statt 295 g
+   fallen das eingebaute Netz und seine beiden Lehrer (`kern/docs/eigene-ente.md`, Schritt 6). Als Nächstes, sobald seine
+   Zahlen da sind: ein eigenes Profil in `kern/servos/` und drei Stufen in `mag-auftrag.json` (Laufen, Aufstehen, velstand).
    **Ein Gelenk, das gegen etwas drückt, gibt allein nach** (27.12.2026; Chris, als Servo 11 zu viel Strom meldete und die
    ganze Ente losließ: „zu restriktiv“): ohne Regler bekommt es sein Ziel dort, wo es steht (`ease`, `kern/docs/roboter.md`
    „Schutz“), die anderen halten.

@@ -57,7 +57,7 @@ std::vector<u8> read_file(const std::string& path) {
 
 void act_ppo(void* user, const f32* o, f32* a) { static_cast<const Ppo*>(user)->act(o, a); }
 
-bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass, f32 robot_toes) {
+bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass, f32 robot_toes, f32 robot_head) {
   p = game::xl330_profile();
   if (!path.empty() && !game::servo_profile_named(path, p)) {  // (a servo Kern knows by name: "xl330", "hd1910" - or a file)
     const std::vector<u8> bytes = read_file(path);
@@ -74,6 +74,14 @@ bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass
       return false;
     }
     p.robot_mass = robot_mass;
+  }
+  if (robot_head > 0) {
+    p.robot_head = robot_head;
+    std::string why;
+    if (!game::duck_head_fits(p, &why)) {
+      std::fprintf(stderr, "--kopf: %s\n", why.c_str());
+      return false;
+    }
   }
   if (robot_toes > 0) {
     p.robot_toes = robot_toes;
@@ -124,7 +132,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (o.kl > 0) recipe.ppo.desired_kl = o.kl;
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
-  if (!load_profile(o.profile, recipe.servo, o.robot_mass, o.robot_toes)) return 1;
+  if (!load_profile(o.profile, recipe.servo, o.robot_mass, o.robot_toes, o.robot_head)) return 1;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
     else if (!load_demo(o.demo, recipe.demo)) return 1;

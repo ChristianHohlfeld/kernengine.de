@@ -970,8 +970,36 @@ def where_its_weight_sits(exe):
         time.sleep(0.5)
         no = ws.op("weight", toes_kg=0.2963)
         check(not no["ok"] and re.search(r"it leans [89] degrees", no["error"]), f"one that leans too far is not weighed ({no.get('error')})")
+        # the head, without taking it apart: read again with the neck leant forward, the duck untouched in between
+        ws.op("virtual_tilt", axis="pitch", deg=0)
+        time.sleep(0.5)
+        def still():
+            end = time.time() + 15
+            while ws.op("state").get("held_pose", {}).get("moving", True) and time.time() < end:
+                time.sleep(0.1)
+            time.sleep(0.4)
+        check(ws.op("hold_pose", key="stand")["ok"], "(stiff once more)")
+        no = [ws.op("weight", head="out"), ws.op("weight", head_toes_kg=0.45)]
+        check(all(not n["ok"] and "first what the scale shows under its toes" in n["error"] for n in no), f"the head comes after the toes, in one go ({no[0].get('error')})")
+        still()
+        w = ws.op("weight", toes_kg=0.2963)["weight"]
+        check(w["head_ready"] and "head_kg" not in w and 0.28 < w["head_model_kg"] < 0.31, f"the toes read: the head can follow ({w})")
+        before = ws.op("virtual_hand")["pos"]
+        check(ws.op("weight", head="out")["ok"], "the neck leans forward")
+        no = ws.op("weight", head_toes_kg=0.45)
+        check(not no["ok"] and "still moving" in no["error"], f"not read while it moves ({no.get('error')})")
+        still()
+        after = ws.op("virtual_hand")["pos"]
+        moved = {k: after[k] - before[k] for k in before if abs(after[k] - before[k]) > 2}
+        check(list(moved) == ["30"] and 270 < abs(moved["30"]) < 295, f"the neck alone, by 25 degrees ({moved})")
+        no = ws.op("weight", head_toes_kg=0.31)
+        check(not no["ok"] and "does not weigh that" in no["error"] and "head_kg" not in ws.op("weight")["weight"], f"a reading no head gives is refused ({no.get('error')})")
+        heads = [ws.op("weight", head_toes_kg=t)["weight"]["head_kg"] for t in (0.4663, 0.4963)]
+        check(0.25 < heads[0] < 0.36 and 0.04 < heads[1] - heads[0] < 0.07, f"what the front carries more is the head: 170 g more are {heads[0] * 1000:.0f} g, 30 g on top of it {(heads[1] - heads[0]) * 1000:.0f} g more")
+        ws.op("torque", on=0)
+        check(not ws.op("weight")["weight"]["head_ready"] and ws.op("weight")["weight"]["head_kg"] == heads[1], "let go: the head stays noted, a new reading begins at the toes")
         w = ws.op("weight", kg=0.79)["weight"]
-        check(w["kg"] == 0.79 and "toes_kg" not in w and not row()["done"], "another weight: where it sits is measured again")
+        check(w["kg"] == 0.79 and "toes_kg" not in w and "head_kg" not in w and not row()["done"], "another weight: where it sits is measured again")
     finally:
         d.kill()
 

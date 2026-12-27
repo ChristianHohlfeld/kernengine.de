@@ -135,6 +135,8 @@ std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::
     std::snprintf(mass, sizeof mass, "%.4f..%.4f", static_cast<double>(servo.robot_mass_min), static_cast<double>(servo.robot_mass_max));
   char toes[64] = "";
   if (servo.robot_mass > 0 && servo.robot_toes > 0) std::snprintf(toes, sizeof toes, "%.4f", static_cast<double>(servo.robot_toes));
+  char head[64] = "";
+  if (servo.robot_mass > 0 && servo.robot_head > 0) std::snprintf(head, sizeof head, "%.4f", static_cast<double>(servo.robot_head));
   // As in Pollen's networks (ball_kick_right.onnx): the robot reads the joint order and home pose.
   return {
       {"action_scale", "1.0"},
@@ -152,6 +154,8 @@ std::vector<std::pair<std::string, std::string>> micro_duck_metadata(const std::
       {"robot_mass_kg", mass[0] ? mass : "model"},
       // (what of it stands on the front ends of its soles: servo.h, robot_toes)
       {"robot_toes_kg", toes[0] ? toes : "model"},
+      // (what of it the head is, with neck and beak: robot_head)
+      {"robot_head_kg", head[0] ? head : "model"},
   };
 }
 
