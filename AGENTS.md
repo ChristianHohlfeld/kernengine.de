@@ -32,6 +32,10 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 ## Feste Regeln
 
 - Box3D wird nur über `kern/third_party/box3d/kern-armature.patch` geändert.
+- **Ein laufendes Training auf mag wird nicht angefasst** (Chris, 27.12.2026: „Is inakzeptabel so“, zwei Läufe gingen an einem
+  Morgen verloren). Bis der Lauf `2e3a6e38` (Aufstehen, `hd1910-chris`) zu Ende ist: `kern/servos/hd1910-chris.json` und seine
+  Stufe in `mag-auftrag.json` nicht ändern – der Updater, der heute auf mag steht, würde ihn sonst ersetzen. Danach wartet jedes
+  Release von selbst, bis ein Lauf fertig ist (`kern/docs/lehrer-mag.md`, „Während der Auftrag trainiert“).
 - Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI und
   Pollen-Referenz). SpawnCity läuft nachgelagert auf `main` (Chris, 25.12.2026) und vor dem Merge nur bei Änderungen am
   Spiel selbst; ist es auf `main` rot, wird das Spiel nicht veröffentlicht und der Fehler dort behoben.
@@ -278,8 +282,8 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    der Datei nimmt, prüft `kern/tests/lehrer_profil_test.py` (vorher zählte er nur von der Kommandozeile). Das eingebaute
    velstand und der Läufer fallen mit so einem Kopf, der Aufsteher der Gangart alpha steht auf (`kern/docs/eigene-ente.md`,
    Schritt 6). mag trainiert dafür Aufstehen, dann Laufen (`mag-auftrag.json`). Das
-   Laufen beginnt am Ende der Lehrpläne (`curriculumFrom` 2000): von vorn verlernte der Läufer das Gehen (Lauf `ae27c2f9`,
-   Runde 500: -0,057 m/s; `kern/docs/lehrer-mag.md`). Chris: „zu viel Schwung direkt
+   Laufen beginnt am Ende der Lehrpläne (`curriculumFrom` 2000): von vorn verlernte der Läufer zuerst das Gehen (Lauf
+   `ae27c2f9`, Runde 500: -0,057 m/s, Runde 758 wieder 0,221; `kern/docs/lehrer-mag.md`). Chris: „zu viel Schwung direkt
    nach hinten – jedes Mal“ – die Simulation zeigt es: Kopf wieder am Boden, nachdem sie stand, bei velstand in 16 von 64, beim
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
    stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den

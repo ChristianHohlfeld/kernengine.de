@@ -82,6 +82,18 @@ printf '%s\n' '{"stufen": [{"name": "stage one, renewed", "task": "stand", "iter
 i="$(release "the trainer, another; the first stage renewed, a third behind")"
 printf '%s\n' '{"stufen": [{"name": "stage one, renewed", "task": "stand", "iterations": 2, "envsTotal": 2, "seed": 4}, {"name": "stage two", "task": "stand", "iterations": 3, "envsTotal": 2, "seed": 5}]}' > "$work/origin/kern/tools/mag-auftrag.json"
 j="$(release "the second stage renewed")"
+# (a release like $1 whose standing order names a training to end, "replaces": $2 - on a branch of its own)
+replacing() {
+  local index="$work/replacing.index" blob tree commit
+  blob="$(og show "$1:kern/tools/mag-auftrag.json" | python3 -c 'import json, sys; o = json.load(sys.stdin); o["replaces"] = sys.argv[1]; print(json.dumps(o))' "$2" | og hash-object -w --stdin)"
+  rm -f "$index"
+  GIT_INDEX_FILE="$index" og read-tree "$1"
+  GIT_INDEX_FILE="$index" og update-index --cacheinfo "100644,$blob,kern/tools/mag-auftrag.json"
+  tree="$(GIT_INDEX_FILE="$index" og write-tree)"
+  commit="$(og commit-tree "$tree" -p "$1" -m "an order that ends the training $2")"
+  og update-ref "refs/heads/replacing-${commit:0:12}" "$commit"
+  printf '%s\n' "$commit"
+}
 mag_of() { "$work/origin/kern/tools/trainer_id.sh" --mag "$1"; }
 service_of() { og rev-parse "$1:kern/tools/lehrer_remote.py"; }
 [ "$(mag_of "$d")" = "$(mag_of "$x")" ] && [ "$(mag_of "$s")" != "$(mag_of "$x")" ] && [ "$(mag_of "$r")" != "$(mag_of "$s")" ] && [ "$(mag_of "$p")" != "$(mag_of "$r")" ] && [ "$(mag_of "$z")" != "$(mag_of "$p")" ] && [ "$(mag_of "$u")" != "$(mag_of "$z")" ] && [ "$(mag_of "$o")" != "$(mag_of "$u")" ] || fail "mag's id does not follow mag's files (and the trainer's sources)"
@@ -366,7 +378,7 @@ order_pid=$!
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$order_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
 live "$w" "$t1"   # (another trainer than the running one)
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$order_port" KERN_LEHRER_PID="$order_pid" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "waits: exit $?"; }
-case "$out" in *"release ${w:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "waits said: $out";; esac
+case "$out" in *"release ${w:0:7} waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "waits said: $out";; esac
 [ "$(head_of)" = "$o" ] || fail "waits: something was checked out"
 kill -0 "$order_pid" || fail "waits: the service was ended"
 echo "14b. another training than the order's (one from the Studio): the release does not wait - it is checked out (the build then is cut short here)"
@@ -374,14 +386,24 @@ live "$x"
 mock "$((order_port + 1))" "$t2" "$(service_of "$o")" running "$(service_of "$o")" "$(git hash-object "$co/build-hip/kern_lehrer")" "b"
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$((order_port + 1))/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
 set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$((order_port + 1))" timeout 25 "$update" --auto 2>&1)"; set -e
-case "$out" in *"it waits"*) echo "$out" | tail -20; fail "another training: the release waited";; esac
+case "$out" in *"waits while"*) echo "$out" | tail -20; fail "another training: the release waited";; esac
 [ "$(head_of)" = "$x" ] || { echo "$out" | tail -20; fail "another training: X was not checked out"; }
-echo "14c. a release with another trainer that renews the standing order: it does not wait - it is checked out"
+waits() { # port commit what: the release waits - said, nothing checked out, whatever it brings
+  local before; before="$(head_of)"
+  out="$(KERN_LEHRER_URL="http://127.0.0.1:$1" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "$3: exit $?"; }
+  case "$out" in *"release ${2:0:7} waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "$3 said: $out";; esac
+  [ "$(head_of)" = "$before" ] || fail "$3: something was checked out"
+}
+echo "14c. a release that renews the standing order waits too, and so does one with the running trainer (a file of mag's): the training runs through"
 git -C "$co" checkout --quiet --detach "$o"   # (mag's checkout with the order, as in 14)
-live "$n" "$t1"
+live "$n" "$t1"; waits "$order_port" "$n" "renewed order"
+live "$n" "$t2"; waits "$order_port" "$n" "the same trainer"
+echo "14c2. only a release whose order names that very training (replaces) ends it"
+other="$(replacing "$n" "$(printf '%s' "$order_job" | tr '0-9a-f' '1-9a-f0')")"; live "$other" "$t1"; waits "$order_port" "$other" "names another training"
+named="$(replacing "$n" "${order_job:0:8}")"; live "$named" "$t1"
 set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$order_port" timeout 25 "$update" --auto 2>&1)"; set -e
-case "$out" in *"it waits"*) echo "$out" | tail -20; fail "renewed order: the release waited";; esac
-[ "$(head_of)" = "$n" ] || { echo "$out" | tail -20; fail "renewed order: N was not checked out"; }
+case "$out" in *"waits while"*) echo "$out" | tail -20; fail "names it: the release waited";; esac
+[ "$(head_of)" = "$named" ] || { echo "$out" | tail -20; fail "names it: it was not checked out"; }
 echo "14d. the order trains on one's own servo (kern/servos/<name>.json): a release with another trainer that leaves order and profile waits"
 git -C "$co" fetch --quiet origin
 git -C "$co" checkout --quiet --detach "$e"   # (mag's checkout with the order on its own servo)
@@ -391,13 +413,10 @@ mock "$servo_port" "$t2" "$(service_of "$e")" running "$(service_of "$e")" "$(gi
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$servo_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
 live "$f" "$t1"
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$servo_port" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "own servo, waits: exit $?"; }
-case "$out" in *"release ${f:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "own servo, waits said: $out";; esac
+case "$out" in *"release ${f:0:7} waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "own servo, waits said: $out";; esac
 [ "$(head_of)" = "$e" ] || fail "own servo, waits: something was checked out"
-echo "14e. the servo measured anew (another profile under its name) is another order: the release does not wait - it is checked out"
-live "$g" "$t1"
-set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$servo_port" timeout 25 "$update" --auto 2>&1)"; set -e
-case "$out" in *"it waits"*) echo "$out" | tail -20; fail "servo measured anew: the release waited";; esac
-[ "$(head_of)" = "$g" ] || { echo "$out" | tail -20; fail "servo measured anew: G was not checked out"; }
+echo "14e. the servo measured anew (another profile under its name): the release waits - the training keeps the robot it began with"
+live "$g" "$t1"; waits "$servo_port" "$g" "servo measured anew"
 echo "14f. stages: the second is under way - a release with another trainer that renews the first and puts a third behind waits"
 git -C "$co" fetch --quiet origin
 git -C "$co" checkout --quiet --detach "$h"
@@ -407,13 +426,10 @@ mock "$stage_port" "$t2" "$(service_of "$h")" running "$(service_of "$h")" "$(gi
 for _ in $(seq 1 50); do curl -fsS --max-time 2 "http://127.0.0.1:$stage_port/v1/info" > /dev/null 2>&1 && break; sleep 0.1; done
 live "$i" "$t1"
 out="$(KERN_LEHRER_URL="http://127.0.0.1:$stage_port" "$update" --auto 2>&1)" || { echo "$out" | tail -20; fail "stage under way, waits: exit $?"; }
-case "$out" in *"release ${i:0:7} computes otherwise (trainer $t1): it waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "stage under way, waits said: $out";; esac
+case "$out" in *"release ${i:0:7} waits while the standing order's training is under way"*) ;; *) echo "$out" | tail -20; fail "stage under way, waits said: $out";; esac
 [ "$(head_of)" = "$h" ] || fail "stage under way, waits: something was checked out"
-echo "14g. the stage under way itself renewed: the release does not wait - it is checked out"
-live "$j" "$t1"
-set +e; out="$(KERN_LEHRER_URL="http://127.0.0.1:$stage_port" timeout 25 "$update" --auto 2>&1)"; set -e
-case "$out" in *"it waits"*) echo "$out" | tail -20; fail "stage renewed: the release waited";; esac
-[ "$(head_of)" = "$j" ] || { echo "$out" | tail -20; fail "stage renewed: J was not checked out"; }
+echo "14g. the stage under way itself renewed: the release waits"
+live "$j" "$t1"; waits "$stage_port" "$j" "stage renewed"
 echo "15. mag reports how it trains: a commit on mag/bericht in the origin after each other (no force), bericht.txt"
 git -C "$work/origin" show mag/bericht:bericht.txt 2>/dev/null | grep -q "^Bericht von mag" || fail "the updater's runs sent no report to mag/bericht"
 before="$(git -C "$work/origin" rev-parse mag/bericht)"
