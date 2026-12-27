@@ -1,6 +1,7 @@
 #include <cstdio>
 
 #include "kern/gfx/shader.h"
+#include "environment.h"
 
 namespace kern {
 
@@ -100,11 +101,11 @@ in vec2 vUV;
 in float vOpacity;
 uniform vec4 uMaterial;
 uniform vec3 uSunDirection, uSunColor, uSkyColor, uGroundColor, uEye, uFogColor;
-uniform vec3 uEnvZenith, uEnvHorizon, uEnvGround, uEmissive;
+uniform vec3 uEmissive;
 uniform float uFogDensity, uExposure, uAlphaCutoff, uEnvIntensity, uSunShadowBias;
 uniform float uFogHeightFalloff, uFogSunScatter;
 uniform sampler2D uTexture;
-uniform int uAoOut;  // 1: write the indirect-light record for ambient occlusion
+uniform int uAoOut;  // bit 0: indirect light for AO, bit 1: specular record
 uniform sampler2DShadow uSunShadowMap;
 uniform mat4 uSunShadowProjection;
 uniform int uSunShadowFilter;    // 1, 4 or 9 taps
@@ -113,6 +114,8 @@ uniform float uSunShadowFade;    // view depth where the shadow fit ends
 uniform int uSunShadowEnabled, uHasTexture, uUnlit, uLinearColor, uGrade, uPointLightCount;
 uniform vec2 uPbr;
 uniform vec4 uPointPosRange[16], uPointColorIntensity[16];
+uniform vec3 uPointOrigin, uPointScale;
+uniform vec4 uPointRanges[16];
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outHdr;
 // Ambient occlusion record (scene target only): share of indirect light per channel x (1 - fog), albedo luminance.
@@ -120,15 +123,8 @@ layout(location=2) out vec4 outAo;
 )GLSL";
 
 constexpr const char* kFragmentFunctions = R"GLSL(
-// The same analytic sky for sky lighting and ground-facing reflections.
-vec3 envIrradiance(vec3 n) {
-  vec3 sky = mix(uEnvHorizon, uEnvZenith, 0.35);
-  return mix(uEnvGround, sky, smoothstep(-1.0, 1.0, n.z));
-}
-vec3 skyReflection(vec3 r, float sharpness) {
-  vec3 upper = mix(uEnvHorizon, uEnvZenith, clamp(r.z, 0.0, 1.0) * sharpness);
-  return mix(upper, uEnvGround, smoothstep(0.0, 0.45, -r.z));
-}
+vec3 envIrradiance(vec3 n) { return environmentIrradiance(n.z); }
+vec3 skyReflection(vec3 r, float sharpness) { return environmentReflection(r.z, sharpness); }
 const float kInvPi = 0.31830988618;
 vec3 kernUnit(vec3 v) { return v * inversesqrt(max(dot(v, v), 1e-12)); }
 
@@ -220,17 +216,20 @@ constexpr const char* kFragmentBase = R"GLSL(
   vec3 base = linearInput ? rawBase : srgbToLinear(rawBase);
   vec3 n = geomNormal, sun = kernUnit(uSunDirection);
   float surfaceGlass = 0.0;
+  // Surface extensions can vary the GGX lobe without altering the material or its ABI.
+  float surfaceRoughness = uPbr.x;
   vec3 emissive = uEmissive;
 )GLSL";
 
 constexpr const char* kFragmentLighting = R"GLSL(
   vec3 indirect = vec3(0.0), rgb = base;
+  float reflection = 0.0, lobe = 0.0;
   if (uUnlit != 1) {
     vec3 V = kernUnit(uEye - vWorld);
     float nv = clamp(dot(n, V), 0.0, 1.0);
     float ndl = clamp(dot(n, sun), 0.0, 1.0);
     float metal = clamp(uPbr.y, 0.0, 1.0);
-    float rough = clamp(uPbr.x, 0.045, 1.0);
+    float rough = clamp(surfaceRoughness, 0.045, 1.0);
     float a = rough * rough;
     a = sqrt(min(1.0, a * a + normalVariance));
     rough = sqrt(a);
@@ -247,6 +246,15 @@ constexpr const char* kFragmentLighting = R"GLSL(
     indirect = (1.0 - splitF.a) * diffuse * (hemis * kInvPi + irradiance * uEnvIntensity)
              + specEnv * splitF.rgb * uEnvIntensity;
     rgb = indirect;
+#ifndef KERN_COMPACT_SURFACE
+    if ((uAoOut & 2) != 0 && rough < 0.57) {
+      reflection = dot(splitF.rgb, vec3(0.2126, 0.7152, 0.0722)) * (1.0 - smoothstep(0.24, 0.57, rough));
+      // Depth-derived screen normals are unreliable on small curved features.
+      // Fade to the prefiltered environment before a trace becomes unstable.
+      reflection *= 1.0 - smoothstep(0.000002, 0.00004, normalVariance);
+      lobe = rough / 0.57;
+    }
+#endif
     float shadow = 1.0;
     // A draw-uniform branch: no invalid projection or derivatives with shadows off.
     if (uSunShadowEnabled == 1) {
@@ -273,8 +281,18 @@ constexpr const char* kFragmentLighting = R"GLSL(
     }
     if (ndl * shadow > 0.0)
       rgb += uSunColor * shadow * kernDirect(n, V, sun, nv, ndl, a, diffuse, f0);
-    for (int i = 0; i < 16; ++i) {
-      if (i >= uPointLightCount) break;
+    int first = 0, last = uPointLightCount;
+    if (last >= 6) {
+      // The forward pass packs [first, end) as 32 * first + end.
+      // An interval may contain extra lights. The exact sphere test below
+      // still decides membership, including at the boundary of a slab.
+      ivec3 cell = ivec3(clamp((vWorld - uPointOrigin) * uPointScale, 0.0, 15.0));
+      ivec3 code = ivec3(uPointRanges[cell.x].x, uPointRanges[cell.y].y, uPointRanges[cell.z].z);
+      ivec3 begin = code / 32, end = code - 32 * begin;
+      first = max(max(begin.x, begin.y), begin.z);
+      last = min(min(end.x, end.y), end.z);
+    }
+    for (int i = first; i < last; ++i) {
       vec3 delta = uPointPosRange[i].xyz - vWorld;
       float radius = max(0.1, uPointPosRange[i].w);
       float d2 = dot(delta, delta);
@@ -323,7 +341,16 @@ constexpr const char* kFragmentLighting = R"GLSL(
   }
   rgb = mix(rgb, fogColor, clamp(fog, 0.0, 1.0));
   outColor = vec4(clamp(rgb, 0.0, 1.0), alpha);
-  if (uAoOut == 1) {
+  // The opaque HDR target is internal. Ten fractional bits round-trip
+  // exactly in RGBA16F. 1.0 is reserved for the sky and non-reflectors.
+  // Leave the displayed alpha and all blended draws untouched.
+#ifndef KERN_COMPACT_SURFACE
+  if ((uAoOut & 2) != 0) {
+    float weight = floor(reflection * (1.0 - fog) * 63.0 + 0.5);
+    outHdr.a = weight >= 2.0 ? (64.0 * floor(lobe * 15.0 + 0.5) + weight) / 1024.0 : 1.0;
+  }
+#endif
+  if ((uAoOut & 1) != 0) {
     vec3 total = max(outHdr.rgb, vec3(1e-4));
     outAo = vec4(clamp(indirect / total, 0.0, 1.0) * (1.0 - clamp(fog, 0.0, 1.0)), dot(base, vec3(0.2126, 0.7152, 0.0722)));
   } else {
@@ -358,6 +385,7 @@ ShaderSource build_standard_shader(Span<ShaderExtension* const> extensions) {
 
   s.fragment += kFragmentHead;
   s.fragment += kGlslToneMap;
+  s.fragment += detail::kEnvironment;
   s.fragment += kFragmentFunctions;
   s.fragment += kFragmentShadow;
   append_hook(s.fragment, extensions, &ShaderExtension::fragment_declarations);

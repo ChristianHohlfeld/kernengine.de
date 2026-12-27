@@ -548,6 +548,38 @@ TEST(renderer_per_draw_lights) {
   g_gl.reset();
 }
 
+TEST(renderer_frame_budget) {
+  detail::FrameBudget budget;
+  f64 time = 10;
+  auto frames = [&](int n, f64 interval, f64 gpu_ms = -1) {
+    for (int i = 0; i < n; ++i) budget.observe(time += interval, gpu_ms);
+  };
+  frames(1, 16);
+  frames(1, 90);
+  frames(10, 16);
+  CHECK(budget.reflections() && budget.edges());
+  frames(3, 33);
+  budget.pause();
+  frames(1, 5000);
+  frames(3, 16, 16);
+  CHECK(budget.reflections());
+  frames(1, 16, 16);
+  CHECK(!budget.reflections() && budget.edges());
+  frames(4, 33);
+  CHECK(!budget.edges());
+  frames(150, 16, 14);  // Almost on time, but no GPU headroom.
+  CHECK(!budget.edges());
+  frames(125, 16);
+  CHECK(budget.edges() && !budget.reflections());
+  frames(125, 16, 8);
+  CHECK(budget.reflections());
+  frames(4, 25);  // Failed probe. Require a longer recovery.
+  frames(125, 16);
+  CHECK(budget.edges() && !budget.reflections());
+  frames(125, 16);
+  CHECK(budget.reflections());
+}
+
 TEST(renderer_adaptive_post) {
   g_gl.reset();
   BloomPass bloom;
@@ -23187,6 +23219,43 @@ TEST(studio_material_on_one_city_part) {
   };
   apply_at(geo.colliders[1].center, game::CityPart::building);
   apply_at(Mat4::load(geo.crown_transforms.data()).translation() + Vec3{0.25f, 0, 0}, game::CityPart::tree);
+}
+
+TEST(studio_city_material_visible_surface) {
+  StudioFixture f;
+  game::Level level;
+  game::Actor city;
+  city.name = "City";
+  city.city.emplace();
+  city.city->blocks = 1;
+  city.city->traffic = 0;
+  const auto id = level.add(city).id;
+  const char* drop = R"({"cmd":"applyMaterial","material":"gold","viewport":0,"x":480,"y":270})";
+  f.s->load_level(level);
+  auto& v = f.s->viewport(0);
+  v.camera.yaw = 90;
+  v.camera.pitch = -89;
+  auto aim = [&](f32 distance) { v.camera.position = Vec3{2, -40, 0} - v.camera.forward() * distance; };
+  aim(2200);  // beyond PickQuery's default, inside the perspective view
+  CHECK(f.cmd(drop)["applied"].as_number() == 1);
+  const u32 road = game::city_part(game::CityPart::road, 0);
+  CHECK(f.s->level().find(id)->city->materials.count(road) == 1);
+  aim(6200);
+  CHECK(!f.cmd(drop)["ok"].as_bool());
+
+  game::Actor cover;
+  cover.name = "Cover";
+  cover.locked = true;
+  cover.mesh.emplace();
+  cover.mesh->size = {4, 4, 1};
+  cover.transform.position = {2, -40, 3};
+  level.add(cover);
+  f.s->load_level(level);
+  v.type = studio::ViewType::top;
+  v.camera.ortho_center = cover.transform.position;
+  CHECK(f.s->pick(0, 480, 270) == id);  // normal selection still looks past locked actors
+  CHECK(!f.cmd(drop)["ok"].as_bool());
+  CHECK(f.s->history().size() == 1 && f.s->level().find(id)->city->materials.empty());
 }
 
 TEST(city_crossings_have_a_single_surface) {

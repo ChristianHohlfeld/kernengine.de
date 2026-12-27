@@ -51,8 +51,53 @@ try {
     const movedReference = render(full, false);
     let rejected = false;
     try { r.setPointLights({...legacy, count:7}); } catch { rejected = true; }
+    // A single large panel sees all 16 lights. Four disjoint groups of four
+    // use the unbinned loop and give an independent reference at every pixel.
+    for (const x of [-5,0,5]) r.remove("panel" + x);
+    r.upsert('wide', {
+      positions:new Float32Array([-9,0,-3,9,0,-3,9,0,3,-9,0,3]),
+      normals:new Float32Array([0,-1,0,0,-1,0,0,-1,0,0,-1,0]),
+      indices:new Uint16Array([0,1,2,0,2,3]), material:{doubleSided:true,frustumCulled:false},
+    });
+    const read = lights => {
+      r.setPointLights(lights);
+      r.render();
+      const p = new Uint8Array(width * height * 4);
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,p);
+      if (gl.getError() || gl.isContextLost()) throw Error("Invalid range readback");
+      return p;
+    };
+    const field = frame(16);
+    for (let i=0; i<16; ++i) {
+      const group = i >> 2, j = i & 3;
+      field.posRange.set([-5.25+3.5*group+.12*j, -.42, (j-1.5)*.8, 1.29], 4*i);
+      field.colorIntensity.set([.12+.05*i,.8,.82-.04*i,2], 4*i);
+    }
+    const ambient = read({...frame(16), count:0});
+    const compare = () => {
+      const all = read(field);
+      const groups = Array.from({length:4}, (_,i) => {
+        const subset = frame(16);
+        subset.count = 4;
+        subset.posRange.set(field.posRange.subarray(i*16,i*16+16));
+        subset.colorIntensity.set(field.colorIntensity.subarray(i*16,i*16+16));
+        return read(subset);
+      });
+      const expected = ambient.slice();
+      for (const group of groups) {
+        if (same(group, ambient)) throw Error("Missing light group");
+        for (let i=0; i<group.length; ++i) if (group[i] !== ambient[i]) {
+          if (expected[i] !== ambient[i]) throw Error("Overlapping reference groups");
+          expected[i] = group[i];
+        }
+      }
+      return same(all, expected);
+    };
+    const ranges = compare();
+    for (let i=0; i<16; ++i) field.posRange[4*i] += .35;
+    const shifted = compare();
     r.dispose();
-    return {parity:same(reference,compact), legacy:same(compact,old), lit:!same(off,old),
+    return {ranges,shifted,parity:same(reference,compact), legacy:same(compact,old), lit:!same(off,old),
       moved:!same(moved,compact) && same(moved,movedReference), rejected};
   }, process.argv[3] || "/generated/kern_studio.wasm");
   for (const [name, ok] of Object.entries(checks)) assert(ok, name);

@@ -547,9 +547,14 @@ jobs:
           timeout 180 /tmp/e2e/node_modules/.bin/playwright install-deps chromium || echo "::warning::playwright install-deps failed: Ubuntu's archive is not reachable"
           python3 -m http.server 8771 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
           sleep 1
+          if [ "${{ matrix.part }}" = studio ]; then
+            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/forward_lights.mjs http://127.0.0.1:8771
+            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/reflections.mjs http://127.0.0.1:8771
+          fi
           mkdir -p artifacts/e2e
           case "${{ matrix.part }}" in
             studio)
+              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/city_material_e2e.mjs http://127.0.0.1:8771
               NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771 ;;
             blueprint)
               # functions and formulas in the Blueprint editor (the engine's cases: no game's level)
