@@ -549,6 +549,23 @@ bool servo_profile_named(std::string_view name, ServoProfile& out) {
   return false;
 }
 
+ServoProfile built_duck_profile() {
+  ServoProfile p = hd1910_profile();
+  p.robot_mass = 0.782f;   // (weighed with its battery, 23.12.2026)
+  // Its head with neck and beak: not weighed yet. In simulation the model's 295 g stands on every network; a duck that falls
+  // on the back of its head each time, as the built one did, needs about 380 g and more (docs/eigene-ente.md).
+  p.robot_head = 0.38f;
+  p.robot_head_forward = -0.005f;
+  p.robot_head_up = 0.005f;
+  return p;
+}
+
+bool duck_robot_named(std::string_view name, ServoProfile& out) {
+  if (name != kBuiltDuck) return servo_profile_named(name, out);
+  out = built_duck_profile();
+  return true;
+}
+
 namespace {
 /// Forward kinematics in the trunk's frame. kDuckLinks holds the home pose in the world's axes: a
 /// link's joint sits at `pos`, turns about `axis`, and its parent comes before it in the table.
@@ -634,6 +651,19 @@ void set_micro_duck_servos(Level& level, ActorId trunk, const ServoProfile& prof
   p.robot_mass = duck_build_mass(profile);  // (weighed, else the middle of what it may weigh)
   for (i32 link = 0; link < kLinkCount; ++link) set_micro_duck_servo(level, trunk, link, p);
   if (Actor* t = level.find(trunk); t && t->controller) t->controller->servo_delay = p.delay;
+}
+
+const char* duck_robot_gait(std::string_view name) { return name == kBuiltDuck ? "alpha" : "velstand"; }
+
+bool set_duck_robot(Level& level, ActorId trunk, std::string_view name) {
+  ServoProfile p;
+  Actor* t = level.find(trunk);
+  if (!t || !t->controller || !duck_robot_named(name, p)) return false;
+  t->controller->servos = std::string(name);
+  t->controller->gait = duck_robot_gait(name);
+  t->controller->actions = name == kBuiltDuck ? "robot" : "training";
+  set_micro_duck_servos(level, trunk, p);
+  return true;
 }
 
 std::vector<Actor> micro_duck_sock_actors() {

@@ -68,17 +68,22 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 | Netz | Stand |
 |---|---|
 | Laufen, HD-1910 | **bestanden** (Lauf `ede63ecc`). Runde 19 500 ist in `kern_robotd` eingebaut (`kern/policies/velocity_hd1910.onnx`): 0,24 m/s bei 0,3, 0,79 rad/s bei 0,8, 0 von 32 Stürzen. |
-| Aufstehen, HD-1910 | **bestanden** (Lauf `c921d396`, beendet 17.12.2026 nach 3 bestandenen Prüfungen in Folge ab Runde 4000; jede Prüfung von Runde 25 bis 5000 bestanden). Runde 5000 ist eingebaut (`kern/policies/standup_hd1910.onnx`): oben aus dem Bauch nach 0,3 s, Rücken 0,5 s, Sitz 0,2 s, Seite 0,4 s, 64 von 64 gestreuten Episoden; 40 Würfe unter dem Regler des Daemons 40 von 40. Der Lauf begann als Pollens `alpha_stand` (`startFrom`); von null (Lauf `d19e217c`) fand das Rezept den Weg aus dem Liegen nicht – gemessen: die Streuung fiel bis Runde 300 auf 0,11, bevor die Starts aus dem Liegen kommen (`kern/docs/lehrer.md`, „Aufstehen: von null und vom Vorbild“). Die Stufe steht unverändert im Dauerauftrag (beendet; sie zu ändern würde sie neu starten). |
-| velstand, HD-1910 | **bestanden** (Lauf `d8e78f8d`, beendet 18.12.2026 nach den Prüfungen 2950, 3000, 3500; vom Lerner des Laufs `56b2f8ad` weiter, Aufsteh-Lehrer Pollens `alpha_stand`). Runde 3500 ist eingebaut (`kern/policies/velstand_hd1910.onnx`) und **Voreinstellung von `kern_robotd`**: steht, 0,219 m/s bei 0,3, 1,43 rad/s bei 0,8, 0 von 32 Stürzen, aus allen Lagen auf, 64 von 64; unter dem Regler des Daemons 40 Würfe 40 von 40, läuft 0,217–0,219 m/s (`kern/docs/walker.md`, „velstand für die HD-1910“). Der Lauf `56b2f8ad` davor hatte den HD-1910-Aufsteher als Lehrer, der aufsteht, solange er die Gelenke sieht, aber nicht so, wie velstand ihn die Ente zeigt (ab 75° ohne Gelenke): aus der Rückenlage 10 von 28 (`kern_lehrer --eval … --task velstand --als-lehrer`); ein eigener Aufsteher wird Lehrer erst, wenn er auch so besteht (`als-lehrer.txt`). |
+| Aufstehen, HD-1910 | **bestanden** (Lauf `c921d396`, beendet 17.12.2026 nach 3 bestandenen Prüfungen in Folge ab Runde 4000; jede Prüfung von Runde 25 bis 5000 bestanden). Runde 5000 (`kern/policies/standup_hd1910.onnx`) ist das Netz des Roboters `hd1910` (Kopf des Modells): oben aus dem Bauch nach 0,3 s, Rücken 0,5 s, Sitz 0,2 s, Seite 0,4 s, 64 von 64 gestreuten Episoden; 40 Würfe unter dem Regler des Daemons 40 von 40. Der Lauf begann als Pollens `alpha_stand` (`startFrom`); von null (Lauf `d19e217c`) fand das Rezept den Weg aus dem Liegen nicht – gemessen: die Streuung fiel bis Runde 300 auf 0,11, bevor die Starts aus dem Liegen kommen (`kern/docs/lehrer.md`, „Aufstehen: von null und vom Vorbild“). Die Stufe steht unverändert im Dauerauftrag (beendet; sie zu ändern würde sie neu starten). |
+| velstand, HD-1910 | **bestanden** (Lauf `d8e78f8d`, beendet 18.12.2026 nach den Prüfungen 2950, 3000, 3500; vom Lerner des Laufs `56b2f8ad` weiter, Aufsteh-Lehrer Pollens `alpha_stand`). Runde 3500 ist eingebaut (`kern/policies/velstand_hd1910.onnx`), seit 27.12.2026 nicht mehr die Voreinstellung (unten): steht, 0,219 m/s bei 0,3, 1,43 rad/s bei 0,8, 0 von 32 Stürzen, aus allen Lagen auf, 64 von 64; unter dem Regler des Daemons 40 Würfe 40 von 40, läuft 0,217–0,219 m/s (`kern/docs/walker.md`, „velstand für die HD-1910“). Der Lauf `56b2f8ad` davor hatte den HD-1910-Aufsteher als Lehrer, der aufsteht, solange er die Gelenke sieht, aber nicht so, wie velstand ihn die Ente zeigt (ab 75° ohne Gelenke): aus der Rückenlage 10 von 28 (`kern_lehrer --eval … --task velstand --als-lehrer`); ein eigener Aufsteher wird Lehrer erst, wenn er auch so besteht (`als-lehrer.txt`). |
 
-`kern_robotd` fährt als Voreinstellung die Gangart `velstand` mit Kerns velstand für die HD-1910; die andere
-Gangart, `alpha`, mit Kerns HD-1910-Läufer und -Aufsteher. Alle drei trägt er in sich; Pollens `velstand.onnx`,
-`alpha_walking.onnx` und `alpha_stand.onnx` (für XL330) unter `--policies` ersetzen sie nicht. Die Pause beim
-Hochheben ist auf `auto` unter velstand immer an (gemessen: 0 von 40 Läufen angehalten; ohne sie schwingen die
-Beine der hochgehobenen Ente 1,37 rad, mit ihr 0,11), unter alpha nur, solange das Stand-Netz die Ente hat.
-Im Studio und im Spiel wählt Details › Robot
-(`components.controller.servos`: `xl330` Pollens Ente, `hd1910` Chris' Nachbau) Servos, Gewicht und die Netze dieses
-Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern/src/game/walker_policy.cpp`).
+**Eine Ente, überall** (27.12.2026; Chris: „Ich will konsistentes Verhalten sowohl für die echte Ente als auch die simulierte,
+auch in den Beispiellevels und überall“): Die Ente des Beispiel-Levels, die aus dem Content Drawer und die unter `kern_robotd`
+sind die gebaute (`game::kBuiltDuck`, `hd1910-heavy`: 0,782 kg, Kopf 380 g wie `kern/servos/hd1910-chris.json`), auf denselben
+Netzdateien, in der Gangart alpha: `velocity_hd1910.onnx` läuft, `standup_hd1910_heavy.onnx` (Lauf `2e3a6e38`, Runde 500)
+steht und steht auf; `velstand_hd1910.onnx` ist wählbar. Vorher war jede simulierte Ente Pollens XL330 mit Pollens Netzen, und
+der Daemon fuhr velstand, das mit dem schweren Kopf kippt. **Ein besseres bestandenes Netz einsetzen:** Datei nach
+`kern/policies` (Zeile in dessen README), dann `kRobotNetworks` (`kern/src/game/walker_policy.cpp`), `KERN_POLICIES`
+(`kern/web/studio/game.mjs`) und `kern/tools/kern_robotd_networks.S`; `tools/microduck_netze.py --check` sagt, was davon fehlt.
+Gemessen in der Simulation: 40 von 40 Würfen auf, 0,246 m/s bei 0,3 (`kern/docs/walker.md`); an der echten Ente nicht.
+Die Pause beim Hochheben ist auf `auto` unter alpha an, solange das Stand-Netz die Ente hat, unter velstand immer.
+Im Studio und im Spiel wählt Details › Robot (`components.controller.servos`: `hd1910-heavy`, `hd1910`, `xl330` Pollens) Servos,
+Gewicht, Gangart und Netze auf einmal (`game::set_duck_robot`). Ein Level ohne Angabe ist mit Pollens Ente gemacht und behält sie.
+Offen: Der Lehrer im Browser trainiert Keyframe-Bewegungen noch auf Pollens Ente (`recipe.h`, `spielen.cpp`).
 
 ## Als Nächstes
 

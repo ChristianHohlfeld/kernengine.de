@@ -208,7 +208,7 @@ await page.click("#rbStart [data-allow]");
 check(await until(async () => (await step("Motion allowed")).done && (await step("IMU mounting")).done, 15000), "allowing motion in the calibration file gets its tick");
 await page.evaluate(() => window.KernStudio.robot.go("walk"));
 // (The virtual duck's IMU never moves while its legs do - to the pause when lifted it is a duck held in the air,
-// and under velstand, kern_robotd's default, that pause is on: here it is switched off, as for a duck on a stand.)
+// and while it stands that pause is on: here it is switched off, as for a duck on a stand.)
 await page.selectOption("#rbPickup", "off");
 await page.click("#rbHoldAll");
 await page.click("#rbWalk");
@@ -306,14 +306,14 @@ check(await until(async () => /^Stands still/.test((await card()).state), 15000)
 // A network from a file: it takes the place it was trained for, and the duck goes on in the gait that uses it.
 {
   const gait = () => page.$eval("#rbGait", e => e.value);
-  check(await gait() === "velstand", "the gait nobody chose is velstand");
+  check(await gait() === "alpha", "the gait nobody chose is alpha, the simulated duck's too");
+  await page.selectOption("#rbGait", "velstand");
+  check(await until(async () => (await page.evaluate(() => window.KernStudio.robot.call("hello"))).gait === "velstand", 15000), "... velstand is chosen by the field");
   check(!(await page.getAttribute("#rbNetworkFile", "accept")), "any file can be chosen (a phone that does not know .onnx greys out nothing)");
-  await page.setInputFiles("#rbNetworkFile", path.resolve("kern/policies/standup_hd1910.onnx"));
+  await page.setInputFiles("#rbNetworkFile", path.resolve("kern/policies/standup_hd1910_heavy.onnx"));
   check(await until(async () => await gait() === "alpha", 15000), "a stand-up network from a file: the duck goes on in the gait alpha");
   const said = await page.evaluate(() => window.KernStudio.robot.call("hello"));
   check(said.alpha_stand === "file" && said.gait === "alpha", `... and gets up with it (${said.alpha_stand}, ${said.gait})`);
-  await page.selectOption("#rbGait", "velstand");
-  check(await until(async () => (await page.evaluate(() => window.KernStudio.robot.call("hello"))).gait === "velstand", 15000), "... and back to velstand by the field");
 }
 
 // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.

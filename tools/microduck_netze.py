@@ -14,7 +14,7 @@ kern/policies/*.onnx. Everything else is made from these and must say the same:
     velstand.onnx's to the bit is the test micro_duck_policy_loader_reads_the_onnx_files;
   * kern/tools/kern_robotd_networks.S (the three networks the robot's daemon carries: the alpha gait's
     walking and stand-up networks and the velstand network Kern's Lehrer trained for the HD-1910 duck) holds
-    no copy: the assembler reads kern/policies/velocity_hd1910.onnx, standup_hd1910.onnx and velstand_hd1910.onnx when
+    no copy: the assembler reads the ones the built duck has in the simulation (kRobotNetworks, "hd1910-heavy") when
     kern/tools/build_robotd.sh builds the daemon;
   * the site, the robot's installer and the Lehrer copy the files from these two folders at build
     time (.github/workflows/ci.yml, kern/tools/install_robotd.sh) - nowhere else lies an .onnx.
@@ -79,16 +79,27 @@ def main():
     # The daemon's three (kern_robotd.cpp load_policies): these files and no others, read at build time. The
     # walking network is one Kern's Lehrer trained for HD-1910 servos (its ONNX metadata: lehrer, servo).
     carried = re.findall(r'^\s*\.incbin\s+"([^"]+)"', open(os.path.join(ROOT, "kern", "tools", "kern_robotd_networks.S"), encoding="utf-8").read(), re.M)
-    if carried != ["policies/velocity_hd1910.onnx", "policies/standup_hd1910.onnx", "policies/velstand_hd1910.onnx"]:
-        errors.append(f"kern_robotd_networks.S carries {carried}, not velocity_hd1910.onnx, standup_hd1910.onnx and velstand_hd1910.onnx")
+    # ... and the same ones the simulated duck runs, in the example level, the editor and the twin: one duck, one set.
+    table = open(os.path.join(ROOT, "kern", "src", "game", "walker_policy.cpp"), encoding="utf-8").read()
+    simulated = dict(re.findall(r'\{"hd1910-heavy", "([^"]+)", "([^"]+)"\}', table))
+    if set(simulated) != {"alpha_walking.onnx", "alpha_stand.onnx", "velstand.onnx"}:
+        errors.append(f"walker_policy.cpp (kRobotNetworks) has {sorted(simulated)} for the built duck, not its three")
+    elif carried != ["policies/" + simulated[r] for r in ("alpha_walking.onnx", "alpha_stand.onnx", "velstand.onnx")]:
+        errors.append(f"kern_robotd_networks.S carries {carried}, the simulated duck runs {simulated}: they are one duck")
+    studio = open(os.path.join(ROOT, "kern", "web", "studio", "game.mjs"), encoding="utf-8").read()
+    for name in simulated.values():
+        if f'"{name}"' not in studio:
+            errors.append(f"game.mjs (KERN_POLICIES) does not load {name}: the simulated duck would stand without it")
     for c in carried:
         if not os.path.isfile(os.path.join(ROOT, "kern", c)):
             errors.append(f"kern_robotd_networks.S names kern/{c}, which is not there")
-    for own, task in (("velocity_hd1910.onnx", b"velocity"), ("standup_hd1910.onnx", b"standup"), ("velstand_hd1910.onnx", b"velstand")):
+    for own, task in (("velocity_hd1910.onnx", b"velocity"), ("standup_hd1910.onnx", b"standup"), ("standup_hd1910_heavy.onnx", b"standup"), ("velstand_hd1910.onnx", b"velstand")):
         path = os.path.join(OWN, own)
         if os.path.isfile(path):
             data = open(path, "rb").read()
-            if b"\x0a\x06lehrer\x12" not in data or b"\x0a\x05servo\x12\x06hd1910" not in data or b"\x0a\x04task\x12" + bytes([len(task)]) + task not in data:
+            # (one trained on a robot profile of its own names that, and the servo itself as servo_device)
+            servo = b"\x0a\x05servo\x12\x06hd1910" in data or b"\x0a\x0cservo_device\x12\x06hd1910" in data
+            if b"\x0a\x06lehrer\x12" not in data or not servo or b"\x0a\x04task\x12" + bytes([len(task)]) + task not in data:
                 errors.append(f"policies/{own} does not say that Kern's Lehrer trained it ({task.decode()}) for hd1910 servos (the daemon would not run it)")
     if "kern_robotd_networks.S" not in open(os.path.join(ROOT, "kern", "tools", "build_robotd.sh"), encoding="utf-8").read():
         errors.append("build_robotd.sh does not build kern_robotd_networks.S")

@@ -467,12 +467,12 @@ andere Servos. Der Test `micro_duck_controller_fed_its_own_sensors_commands_the_
 zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie ungespeist (300 Takte,
 Abweichung 0).
 
-**Die Ente läuft von selbst richtig: Voreinstellung ist die Gangart velstand** (seit 18.12.2026). Sie hat
-das eine Netz, das Kerns Lehrer für ihre HD-1910-Servos trainiert hat: Es läuft, steht, fällt geschützt und
-steht auf (`kern/policies/velstand_hd1910.onnx`, Lauf `d8e78f8d`, Runde 3500; docs/walker.md, „velstand für
-die HD-1910“, mit den Messwerten). Die andere Gangart, alpha, hat das Laufnetz und das Aufsteh-Netz, die der
-Lehrer für sie trainiert hat. Alle drei trägt `kern_robotd` in sich: `tools/kern_robotd_networks.S` liest
-beim Bauen `kern/policies/velocity_hd1910.onnx`, `standup_hd1910.onnx` und `velstand_hd1910.onnx`, eine
+**Voreinstellung ist die Gangart alpha** (seit 27.12.2026, wie bei der simulierten Ente: docs/walker.md, „Eine Ente,
+überall“): ein Netz läuft, das andere steht und steht auf, dieses mit dem schweren Kopf der gebauten Ente trainiert
+(`standup_hd1910_heavy.onnx`). Die andere Gangart, velstand, ist ein Netz für alles; mit einem Kopf ab etwa 380 g kippt es in
+der Simulation nach hinten (docs/eigene-ente.md). Eine im Panel gewählte Gangart bleibt. Alle drei Netze trägt `kern_robotd`
+in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx`,
+`standup_hd1910_heavy.onnx` und `velstand_hd1910.onnx`, dieselben Dateien, auf denen die simulierte Ente läuft; eine
 zweite Kopie gibt es nicht. Auch mit leerem `--policies` läuft die Ente, steht und steht auf.
 
 | Netz | Gangart | Was unter `--policies` Vorrang hat | sonst |

@@ -1204,7 +1204,7 @@ def allow_motion(ws):
 
 
 def walks_as_trained(ws, where, origin):
-    """The alpha gait (docs/walker.md "Eigenes Laufnetz") drives the duck - without
+    """The duck nobody chose a gait for (game::kBuiltDuck, the simulated one's too): the alpha gait drives it - without
     a command alpha_stand has it, under one the walking network Kern's Lehrer trained for its HD-1910 servos -
     and the log says so, with where the network is from, and warns of no network for other servos."""
     ws.logs.clear()
@@ -1226,7 +1226,7 @@ def walks_as_trained(ws, where, origin):
 
 
 def walks_on_velstand(ws, where, origin):
-    """The duck nobody chose a gait for (docs/walker.md "velstand für die HD-1910"): the velstand gait drives it, on the
+    """The other gait, chosen (docs/walker.md "velstand für die HD-1910"): the velstand gait drives the duck, on the
     one network Kern's Lehrer trained for its HD-1910 servos - it walks and stands as one network - and the log says so,
     with where the network is from, that the pause when lifted is on, and warns of no network for other servos."""
     ws.logs.clear()
@@ -1665,11 +1665,11 @@ def main():
         h = ws.op("hello")
         check(h["ok"] and h["virtual"] and h["ids"] == [20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 10, 11, 12, 13, 14], "hello: the virtual duck, Pollen's 15 ids")
         check(h["gains"] == {"kp": 5, "kd": 0, "limit": 1000}, "the main program's gains: P5 D0 limit 1000")
-        # The gait nobody chose is velstand, on the network the daemon carries itself: the one Kern's Lehrer trained
-        # for this duck's HD-1910 servos; the other gait, alpha, on the walking and the stand-up network it trained.
+        # The gait nobody chose is the simulated duck's too (game::kBuiltDuck): alpha, on the walking and the stand-up
+        # network the daemon carries itself, trained by Kern's Lehrer for this duck; the other gait, velstand, on its own.
         # Pollen's velstand.onnx, alpha_walking.onnx and alpha_stand.onnx lie in --policies with its set and do not
         # take the built-in ones' place.
-        check(h.get("gait") == "velstand" and h.get("pickup") == "auto", f"hello: the gait is velstand, the pause when lifted auto ({h.get('gait')}, {h.get('pickup')})")
+        check(h.get("gait") == "alpha" and h.get("pickup") == "auto", f"hello: the gait is alpha, the pause when lifted auto ({h.get('gait')}, {h.get('pickup')})")
         check(h.get("velstand") == "builtin", f"Pollen's velstand.onnx in --policies does not walk this duck: the built-in network does ({h.get('velstand')})")
         check(any(m.get("cat") == "policy" and "velstand.onnx in " in m.get("text", "") and "is not one Kern's Lehrer trained (Pollen's is for XL330 servos)" in m["text"] for m in h.get("log", [])),
               "... and the log says that Pollen's file is not the one that walks it")
@@ -1688,23 +1688,23 @@ def main():
             bws = Ws(int(bare.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
             bh = bws.op("hello")
             # ... and a duck without a single file walks, stands and gets up: the three are built in
-            check(bh["ok"] and bh.get("gait") == "velstand" and bh.get("velstand") == "builtin" and bh.get("alpha_walking") == "builtin" and bh.get("alpha_stand") == "builtin",
-                  f"an empty --policies: gait velstand, the three networks built in ({bh.get('gait')}, {bh.get('velstand')}, {bh.get('alpha_walking')}, {bh.get('alpha_stand')})")
+            check(bh["ok"] and bh.get("gait") == "alpha" and bh.get("velstand") == "builtin" and bh.get("alpha_walking") == "builtin" and bh.get("alpha_stand") == "builtin",
+                  f"an empty --policies: gait alpha, the three networks built in ({bh.get('gait')}, {bh.get('velstand')}, {bh.get('alpha_walking')}, {bh.get('alpha_stand')})")
             check(allow_motion(bws), "an empty --policies: calibration with motion allowed")
-            walks_on_velstand(bws, "an empty --policies", "built in")
+            walks_as_trained(bws, "an empty --policies", "built in")
             bws.op("walk", on=0)
-            check(bws.op("gait", gait="alpha")["gait"] == "alpha", "an empty --policies: the gait alpha chosen")
-            walks_as_trained(bws, "an empty --policies, alpha", "built in")
+            check(bws.op("gait", gait="velstand")["gait"] == "velstand", "an empty --policies: the gait velstand chosen")
+            walks_on_velstand(bws, "an empty --policies, velstand", "built in")
             bws.op("walk", on=0)
         finally:
             bare.terminate()
             bare.wait()
-        # The gait chosen is the duck's after a restart too: one with a heavy head stands on alpha and falls on velstand.
+        # The gait chosen is the duck's after a restart too.
         bare = subprocess.Popen(bare_args, stdout=subprocess.PIPE, text=True, env=env)
         try:
             bare.stdout.readline()
             bws = Ws(int(bare.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
-            check(bws.op("hello").get("gait") == "alpha", "started again: the gait chosen before (alpha)")
+            check(bws.op("hello").get("gait") == "velstand", "started again: the gait chosen before (velstand)")
         finally:
             bare.terminate()
             bare.wait()
@@ -1801,7 +1801,7 @@ def main():
               f"a second under 6.0 V ends the walk and releases everything ({st.get('walk_ended')})")
         ws.op("virtual_volts", volts=7.4)
         t0 = time.time()
-        walks_on_velstand(ws, "Pollen's set in --policies", "built in")
+        walks_as_trained(ws, "Pollen's set in --policies", "built in")
         time.sleep(max(0.0, 2.0 - (time.time() - t0)))
         st = ws.op("state")
         ticks = st.get("walk_ticks", 0)
@@ -1900,7 +1900,7 @@ def main():
         # the duck's weight (the panel's first start): kept with the checklist, beside what the walking network was
         # trained for (its file's robot_mass_kg) and what a duck with HD-1910 servos weighs (the profile)
         check(not ck["weight"] and "kg" not in sy["weight"], f"the duck is not weighed yet ({sy['weight']})")
-        check(sy["weight"]["network"] == "velstand.onnx" and abs(float(sy["weight"]["trained"]) - 0.82) < 1e-6 and
+        check(sy["weight"]["network"] == "alpha_walking.onnx" and abs(float(sy["weight"]["trained"]) - 0.82) < 1e-6 and
               0.5 < sy["weight"]["min"] < sy["weight"]["max"] == 0.82, f"what the walking network was trained for and what the build weighs ({sy['weight']})")
         for bad in (0.2, 3, "0.8", None):
             check(not ws.op("weight", kg=bad)["ok"], f"a weight of {bad!r} is refused")
@@ -1961,7 +1961,7 @@ def main():
         check(not no["ok"] and "XL330" in no.get("error", "") and ws.op("hello").get("velstand") == "builtin", f"Pollen's velstand.onnx is not taken ({no.get('error')})")
         check(not ws.op("policy", file="evil.onnx", onnx=base64.b64encode(own_vel).decode())["ok"], "... only files of the policy set")
         check(ws.op("policy", file="velstand.onnx", onnx=base64.b64encode(own_vel).decode())["ok"] and ws.op("hello").get("velstand") == "file", "the Lehrer's velstand as velstand.onnx is the file in --policies now")
-        check(ws.op("hello").get("gait") == "velstand", "the gait is velstand")
+        check(ws.op("hello").get("gait") == "alpha" and ws.op("gait", gait="velstand")["gait"] == "velstand", "the gait velstand chosen")
         ws.logs.clear()
         check(ws.op("pickup", pickup="off")["ok"], "(without the pause when lifted)")
         ws.op("walk", on=1)
@@ -2000,7 +2000,7 @@ def main():
         check(ws.op("hello").get("alpha_walking") == "file" and open(os.path.join(policies, "alpha_walking.onnx"), "rb").read() == own,
               "... it is the file in --policies now, and the hello says so")
         # The same for the stand-up network: Pollen's is not taken, the Lehrer's is.
-        stand_own = open(os.path.join(KERN, "policies", "standup_hd1910.onnx"), "rb").read()
+        stand_own = open(os.path.join(KERN, "policies", "standup_hd1910_heavy.onnx"), "rb").read()
         stand_pollens = open(os.path.join(KERN, "third_party", "microduck", "alpha_stand.onnx"), "rb").read()
         no = ws.op("policy", file="alpha_stand.onnx", onnx=base64.b64encode(stand_pollens).decode())
         check(not no["ok"] and "XL330" in no.get("error", "") and ws.op("hello").get("alpha_stand") == "builtin",
@@ -2032,13 +2032,13 @@ def main():
             again.stdout.readline()
             aws = Ws(int(again.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
             ah = aws.op("hello")
-            check(ah["ok"] and ah.get("gait") == "velstand" and ah.get("velstand") == "file" and ah.get("alpha_walking") == "file",
+            check(ah["ok"] and ah.get("gait") == "alpha" and ah.get("velstand") == "file" and ah.get("alpha_walking") == "file",
                   f"a Lehrer's velstand.onnx and alpha_walking.onnx in --policies are this duck's from the start ({ah.get('velstand')}, {ah.get('alpha_walking')})")
             check(allow_motion(aws), "... calibration with motion allowed")
-            walks_on_velstand(aws, "the Lehrer's velstand.onnx in --policies", "the file in ")
-            aws.op("walk", on=0)
-            check(aws.op("gait", gait="alpha")["gait"] == "alpha", "... the gait alpha chosen")
             walks_as_trained(aws, "the Lehrer's alpha_walking.onnx in --policies", "the file in ")
+            aws.op("walk", on=0)
+            check(aws.op("gait", gait="velstand")["gait"] == "velstand", "... the gait velstand chosen")
+            walks_on_velstand(aws, "the Lehrer's velstand.onnx in --policies", "the file in ")
             aws.op("walk", on=0)
         finally:
             again.terminate()

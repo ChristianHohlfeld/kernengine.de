@@ -1516,6 +1516,19 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await cmd(page, {cmd: "new", template: "microDuck"});
   const taken = await cmd(page, {cmd: "trainerImport", motions: [{name: "nod", duration: 1.2, onnx: net}]});
   check(taken.ok && taken.names[0] === "nod", "Lehrer: a network from elsewhere comes into the level as a motion");
+  // The level's duck is the built one, and the packaged game carries the networks it walks on: it is opened as a file, where
+  // nothing lies beside it, and its duck stands and goes.
+  {
+    const file = path.join(os.tmpdir(), `kern-duck-${process.pid}.html`);
+    fs.writeFileSync(file, await page.evaluate(() => window.KernStudio.packageHtml("Micro Duck")));
+    const alone = await ctx.newPage();
+    await alone.goto("file://" + file);
+    await alone.waitForFunction(() => window.KernGame?.engine, null, {timeout: 120000});
+    const carried = await alone.evaluate(() => Object.keys(globalThis.KERN_NETWORKS || {}).filter(f => !(window.KernGame.engine.result(window.KernGame.engine.e.kern_studio_pending_policies()) || []).includes(f)));
+    check(JSON.stringify(carried) === '["velocity_hd1910.onnx","standup_hd1910_heavy.onnx"]', `a packaged Micro Duck carries the networks it walks on, and has them (${carried})`);
+    await alone.close();
+    fs.rmSync(file);
+  }
   await page.click("#trainerBtn");
   check(await until(async () => !!(await state(page)).trainer && await row.locator("[data-level]").isEnabled()), "Lehrer: the workspace lists the motion of the Micro Duck level");
   await row.locator("[data-level]").click();

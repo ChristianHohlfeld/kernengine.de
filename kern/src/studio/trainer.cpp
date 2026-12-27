@@ -18,6 +18,7 @@
 
 #include "internal.h"
 #include "kern/game/demos.h"
+#include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/game/walker_policy.h"
 #include "kern/studio/studio.h"
@@ -115,6 +116,10 @@ bool Studio::start_walk_stage() {
   // so a duck picked up and dropped on the stage fell through the floor. Here everything of the duck
   // touches the floor as on the real robot; walking upright nothing but the soles does anyway.
   game::Level stage = test_stage(duck, {});
+  // On the robot it was trained for: one for the HD-1910 on the built duck, the one every level has - not on Pollen's.
+  game::ServoProfile trained;
+  const std::string servo = trainer_.walk->meta("servo_device").empty() ? trainer_.walk->meta("servo") : trainer_.walk->meta("servo_device");
+  if (game::servo_profile_named(servo, trained) && trained.motor != game::xl330_profile().motor) game::set_duck_robot(stage, duck, game::kBuiltDuck);
   stage.world.player = duck;
   if (!start_stage(TrainerStage::test, stage, duck, game::SimMode::play) || !world_->set_walker_gait(duck, trainer_.walk)) return false;
   trainer_.testing = "lehrer_walk";

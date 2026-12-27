@@ -1082,8 +1082,8 @@ Actors werden repliziert, auch an Spieler, die später dazukommen.
   - Spiel: Respawn und Lag-Kompensation im Online-Spiel.
   - Optik: Andere Spieler sehen die animierte Gelenkfigur mit Waffe, dazu Mündungsfeuer, Tracer,
     Einschusslöcher und Splitter.
-- **Micro Duck:** Pollen Robotics' zweibeiniger Roboter mit seinem echten, trainierten Netz
-  (velstand v7, Pollens offizielles Laufnetz).
+- **Micro Duck:** Pollen Robotics' zweibeiniger Roboter, so wie er gebaut ist, auf denselben Netzen wie
+  `kern_robotd` auf der echten Ente (`walker.md`, „Eine Ente, überall“; Details › Robot wählt Pollens).
   - Steuerung: W/S laufen, A/D drehen, Leertaste quakt.
   - Ohne Eingabe läuft sie autonom: Sie erkundet den Raum mit Kopf-ToF und Kamera, weicht
     Hindernissen aus und steht nach einem Sturz selbst wieder auf (Details › Walker › Autonomous).

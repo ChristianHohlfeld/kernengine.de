@@ -296,7 +296,9 @@ const I18N_DE = {
   // file menu and New Level: the templates ("Basic" is a level with floor, sun and sky)
   "Basic": "Basis",
   "First-person Soldier (desktop, gamepad, touch), targets, cover - multiplayer ready": "Ego-Soldat (Desktop, Gamepad, Touch), Ziele, Deckung – mehrspielerfähig",
-  "Pollen Robotics' walking robot on its trained network: roams on its own with ToF and camera": "Der Laufroboter von Pollen Robotics auf seinem trainierten Netz: streift selbstständig umher, mit ToF und Kamera",
+  "The built walking robot (Pollen Robotics' design) on the networks it runs itself: roams on its own with ToF and camera": "Der gebaute Laufroboter (Entwurf von Pollen Robotics) auf den Netzen, die er selbst nutzt: streift selbstständig umher, mit ToF und Kamera",
+  "The built Micro Duck (HD-1910 servos, heavy head)": "Die gebaute Micro Duck (HD-1910-Servos, schwerer Kopf)",
+  "Micro Duck with Feetech HD-1910 servos": "Micro Duck mit Feetech-HD-1910-Servos", "Pollen's Micro Duck (XL330 servos)": "Pollens Micro Duck (XL330-Servos)",
 
   // dialogs
   "Controls": "Steuerung", "Reset": "Zurücksetzen", "Pan": "Schwenken",
@@ -350,7 +352,7 @@ const I18N_DE = {
   // details: fields, units and choices
   "Inner radius": "Innerer Radius", "Jump": "Sprung", "Fire": "Schuss", "Reload": "Nachladen", "Hit": "Treffer", "Multiple": "Mehrere",
   "rpm": "Schuss/min", "(rpm)": "(Schuss/min)", "limits in m, speed in m/s (wheel: °/s)": "Grenzen in m, Tempo in m/s (Rad: °/s)", "limits in °, speed in °/s": "Grenzen in °, Tempo in °/s",
-  "velstand (walks and stands, v7)": "velstand (läuft und steht, v7)", "alpha_walking + alpha_stand (older pair)": "alpha_walking + alpha_stand (älteres Paar)",
+
 
   // place actors: names and descriptions
   "Micro Duck (Rollers)": "Micro Duck (Rollschuhe)", "60 rounds for soldiers; returns after 20 s": "60 Schuss für Soldaten; kommt nach 20 s zurück",
@@ -1161,7 +1163,17 @@ function defaultAmbientOcclusion() {
 
 
 /** The networks Kern trained itself (kern/policies/, docs/lehrer.md); all others are Pollen's. */
-const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "standup_hd1910.onnx", "velstand_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
+const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "standup_hd1910.onnx", "standup_hd1910_heavy.onnx", "velstand_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
+
+/** Where the networks lie beside the page: the repository's own copies for its pages, the site's folders else. */
+const POLICY_BASES = () => /\/kern\/web\/studio\//.test(location.pathname) ? ["../../third_party/microduck/", "../../policies/"]
+  : /\/generated\/[^/]*$/.test(location.pathname) ? ["../kern/third_party/microduck/", "../kern/policies/"] : ["microduck/", "policies/"];
+/** A network the page carries itself (KERN_NETWORKS, file -> base64): the built duck's in the editor's single file, those of
+ *  its level's ducks in a packaged game. Both play from file://, where nothing lies beside them. */
+const carriedNetwork = file => {
+  const text = globalThis.KERN_NETWORKS?.[file];
+  return text ? Uint8Array.from(atob(text), c => c.charCodeAt(0)) : null;
+};
 
 export class StudioEngine {
   constructor(kern) {
@@ -1230,7 +1242,10 @@ export class StudioEngine {
    *  repository's copy, so does the repository's single-file build in generated/) and Kern's own
    *  trained networks (policies/<file>.onnx: jump.onnx, play.onnx, docs/lehrer.md). A file that fails is fetched again later; until then the move it
    *  drives is unavailable (the duck stands and says why). */
-  async loadPolicies(bases = /\/kern\/web\/studio\//.test(location.pathname) ? ["../../third_party/microduck/", "../../policies/"] : /\/generated\/[^/]*$/.test(location.pathname) ? ["../kern/third_party/microduck/", "../kern/policies/"] : ["microduck/", "policies/"]) {
+  async loadPolicies(bases = POLICY_BASES()) {
+    // What the page carries itself is there at once - before the first Play, and without a host.
+    if (globalThis.KERN_NETWORKS)
+      for (const file of this.result(this.e.kern_studio_pending_policies()) || []) { const own = carriedNetwork(file); if (own) this.registerPolicy(file, own); }
     if (this.policiesLoading) return this.policiesLoading;
     // A file that failed is asked for again later (5 s, 10 s, 20 s ... at most every minute).
     const retry = this.policyRetry ??= new Map(), now = Date.now();
@@ -1238,29 +1253,29 @@ export class StudioEngine {
     if (!files.length) return;
     for (const f of files) retry.set(f, {at: Infinity, n: retry.get(f)?.n ?? 0});
     this.policiesLoading = Promise.all(files.map(async file => {
-      // Kern's own networks live in policies/, Pollen's in microduck/ (no request that must fail).
-      for (const base of bases.filter(b => /policies\/$/.test(b) === KERN_POLICIES.has(file))) {
-        try {
-          // (revalidated, never the HTTP cache's copy: a release that changes a network must not
-          // meet last release's file - every page plays the networks of its own build)
-          const r = await fetch(base + file, {cache: "no-cache"});
-          if (!r.ok) continue;
-          const bytes = new Uint8Array(await r.arrayBuffer());
-          const ptr = this.e.kern_alloc(Math.max(4, bytes.length));
-          try {
-            this.kern.u8.set(bytes, ptr);
-            if (this.withStrings([file], (p, n) => this.e.kern_studio_load_policy(p, n, ptr, bytes.length)) === 1) return true;
-          } finally {
-            this.e.kern_free(ptr);
-          }
-        } catch { /* next base */ }
-      }
+      const bytes = await this.networkBytes(file, bases);
+      if (bytes && this.registerPolicy(file, bytes)) return true;
       const n = retry.get(file).n + 1;
       retry.set(file, {at: Date.now() + Math.min(60000, 5000 * 2 ** (n - 1)), n});
       console.warn("Kern: robot policy " + file + " not loaded, trying again in " + Math.round(Math.min(60000, 5000 * 2 ** (n - 1)) / 1000) + " s");
       return false;
     })).finally(() => { this.policiesLoading = null; });
     return this.policiesLoading;
+  }
+  /** The bytes of one network: the page's own copy, else the file beside the page. null: neither is there. */
+  async networkBytes(file, bases = POLICY_BASES()) {
+    const own = carriedNetwork(file);
+    if (own) return own;
+    // Kern's own networks live in policies/, Pollen's in microduck/ (no request that must fail).
+    for (const base of bases.filter(b => /policies\/$/.test(b) === KERN_POLICIES.has(file))) {
+      try {
+        // (revalidated, never the HTTP cache's copy: a release that changes a network must not
+        // meet last release's file - every page plays the networks of its own build)
+        const r = await fetch(base + file, {cache: "no-cache"});
+        if (r.ok) return new Uint8Array(await r.arrayBuffer());
+      } catch { /* next base */ }
+    }
+    return null;
   }
   /** Hands one network (ONNX bytes) to the engine under `file`; true when it took it. */
   registerPolicy(file, bytes) {
@@ -1851,16 +1866,18 @@ export function inlineModules(...texts) {
 
 /**
  * Writes a standalone HTML game: engine module (base64), kern.mjs, audio.mjs and this
- * file as one inline module, and the level. Plays offline from any host.
+ * file as one inline module, the level, and the networks its ducks walk on (`networks`: file -> base64).
+ * Plays offline from any host.
  */
-export function buildGameHtml({sources, wasmBase64, levelText, title}) {
+export function buildGameHtml({sources, wasmBase64, levelText, title, networks = {}}) {
   const code = inlineModules(sources.kern, sources.audio, sources.game).replace(/<\/script/gi, "<\\/script");
-  const boot = `\n{const t=id=>document.getElementById(id).textContent;` +
+  const boot = `\n{const t=id=>document.getElementById(id).textContent;globalThis.KERN_NETWORKS=JSON.parse(t("kern-networks"));` +
     `startGame({base64:t("kern-wasm").trim(),levelText:t("kern-level")}).catch(e=>{const b=document.getElementById("error");b.style.display="block";b.textContent="Game failed to start: "+e.message;console.error(e);});}`;
   const notices = typeof KERN_NOTICES === "string" ? `<!--\nMade with Kern (https://github.com/ChristianHohlfeld/kernengine.de).\n${KERN_NOTICES.replace(/--/g, "- -")}\n-->\n` : "";
   return `<!doctype html>\n${notices}<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
     `<meta name="generator" content="Kern Studio"><title>${escHtml(title || "Kern game")}</title><style>${PLAYER_STYLE}</style></head><body>${PLAYER_BODY}` +
     `<script type="application/json" id="kern-level">${levelText.replace(/</g, "\\u003c")}<\/script>` +
+    `<script type="application/json" id="kern-networks">${JSON.stringify(networks)}<\/script>` +
     `<script type="text/plain" id="kern-wasm">${wasmBase64}<\/script>` +
     `<script type="module">${code}${boot}<\/script></body></html>`;
 }
