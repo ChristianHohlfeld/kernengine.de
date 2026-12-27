@@ -51,10 +51,10 @@
   "robotMassMin": 0.7822431325912476,
   "robotMassMax": 0.8199999928474426,
   "robotMass": 0.782,
-  "robotHead": 0.36,
+  "robotHead": 0.38,
   "robotHeadForward": -0.005,
   "robotHeadUp": 0.005,
-  "robotHeadSpread": 0.04,
+  "robotHeadSpread": 0.045,
   "robotHeadPlace": 0.01,
   "sensorDelayMax": 0.04,
   "sensorFilter": 1
