@@ -6,9 +6,9 @@
 #                                    files for mag, than what runs here: fetch it, build kern_lehrer if
 #                                    the trainer changed, install what of it is root's
 #                                    (mag-root-install.sh, the one command sudoers lets it run) and let
-#                                    the service start again - at once: mag runs the Studio's engine,
-#                                    and a training that runs or is paused is saved (stopped) as the
-#                                    service ends. A release that changes neither is left alone,
+#                                    the service start again. While the standing order's training is under
+#                                    way it waits; another training that runs or is paused is saved
+#                                    (stopped) as the service ends. A release that changes neither is left alone,
 #                                    whatever its commit.
 #   mag-lehrer-update.sh             by hand, once on a new mag (sudo, with a password): the same, and it
 #                                    installs root's files and the sudoers line that lets --auto do it
@@ -254,18 +254,20 @@ for note in sys.stdin.read().split("\n"):
         break' "$build" "$(ask /v1/current)" 2>/dev/null || true
 }
 ordering() { [ -n "$(under_way)" ]; }
-# Does the release ($sha) keep the stage that is under way - is it, with its note, one of the
-# release's stages still? Unsure (no fetch, no such commit, nothing under way after all): yes - the
-# release waits.
-keeps_order() {
-  local now
-  git -C "$here" fetch --quiet origin 2>/dev/null || return 0
-  git -C "$here" cat-file -e "$sha^{commit}" 2>/dev/null || return 0
-  local theirs
-  now="$(under_way)"
-  [ -n "$now" ] || return 0
-  theirs="$(stages "$sha")"
-  grep -qxF "$now" <<< "$theirs"
+# Does the release ($sha) end the training under way on purpose? Its standing order then names that training
+# ("replaces": the first eight characters or more of the job's id) - so it does it once, to that one. Unsure (no
+# fetch, no such commit): no - the release waits.
+replaces_it() {
+  git -C "$here" fetch --quiet origin 2>/dev/null || return 1
+  git -C "$here" cat-file -e "$sha^{commit}" 2>/dev/null || return 1
+  git -C "$here" show "$sha:kern/tools/mag-auftrag.json" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    named = json.load(sys.stdin).get("replaces")
+    job = json.loads(sys.argv[1]).get("id") or ""
+except Exception:
+    sys.exit(1)
+sys.exit(0 if isinstance(named, str) and len(named) >= 8 and job.startswith(named) else 1)' "$(ask /v1/current)" 2>/dev/null
 }
 self="$(git hash-object "$0")"
 args=("$@")
@@ -290,13 +292,12 @@ if [ "$auto" = 1 ]; then
     order
     exit 0
   fi
-  # A release that computes otherwise (another trainer) would start the standing order's training
-  # again from nothing: it waits while that training is under way, until it ends or is stopped
-  # (Chris, 6.12.2026). A release with the same trainer - faster, say - comes at once. So does one
-  # that changes the standing order (or takes it away): it replaces the training under way, on
-  # purpose (a fix of the physics the order trains on gives the order a new note).
-  if [ -n "$live_trainer" ] && [ "$live_trainer" != "$(running build)" ] && ordering && keeps_order; then
-    say "release ${sha:0:7} computes otherwise (trainer $live_trainer): it waits while the standing order's training is under way"
+  # While the standing order's training is under way, every release waits until it has ended: one that computes otherwise
+  # would start it again from nothing, one that does not would interrupt it, one that changes its stage or its robot would
+  # drop what it has learned (27.12.2026: two trainings were lost to releases in one morning; Chris: it is to run through).
+  # Only a release whose order names that very training ("replaces") ends it. Another training (the Studio's) holds nothing up.
+  if ordering && ! replaces_it; then
+    say "release ${sha:0:7} waits while the standing order's training is under way"
     exit 0
   fi
 fi

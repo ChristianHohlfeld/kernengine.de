@@ -126,6 +126,7 @@ dreimal neu an und scheitert danach sichtbar. mag hält sich danach selbst aktue
   geschieht, nichts wird geholt, der Lauf sagt nichts – gleich, welcher Commit es ist. Ein Release,
   das am Quellcode des Trainers etwas ändert, ohne dass sich ändert, was er rechnet, gehört dazu:
   ein laufendes und ein pausiertes Training bleiben, wie sie sind.
+- Läuft das Training des Dauerauftrags, wartet jedes Release, bis es fertig ist (unten, „Während der Auftrag trainiert“).
 - Sonst sofort: Stand holen und auschecken; rechnet der Bau hier nicht
   schon wie das Release, `kern_lehrer` (HIP) bauen, seine Kennung ausrechnen (`trainer_id.sh`) und
   nach `build-hip/BUILD` schreiben. Weicht sie von der des Releases ab, sagt das Update das, endet mit
@@ -255,7 +256,7 @@ Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`val
 | `endAfterPasses` | optional, 1 bis 100: Das Training endet, sobald so viele geprüfte Netze in Folge bestanden haben („Stufen“, unten); `iterations` ist dann die Obergrenze. Wirkt nur bei Aufgaben aus `checkedTasks` – das Studio bietet es nur dort an |
 | `goOnFrom` | optional, bis zu 32 Job-IDs: der Dienst nimmt den weitesten Lauf derselben Aufgabe und Servos („Weiter statt von null“); das Studio nennt die früheren Läufe der Aufgabe aus `GET /v1/jobs` |
 | `startFrom` | optional, nicht neben `goOnFrom`: das Netz, als das es beginnt – `"velocity_hd1910"` (Laufen) und `"standup_hd1910"` (Aufstehen), die eingebauten Netze aus `kern/policies` für eine Ente, die anders wiegt, oder bei `standup` `"alpha_stand"`: Das Training beginnt als Pollens `alpha_stand` (in den Job kopiert, `kern_lehrer --warmstart-von`; docs/lehrer.md, „Aufstehen: von null und vom Vorbild“) |
-| `curriculumFrom` | optional, nur mit `startFrom`: die Runde, bei der die Lehrpläne des Rezepts zu Beginn stehen (`kern_lehrer --lehrplan-ab`). Ein Netz, das sie schon durchlaufen hat, verlernt in ihren leichten ersten Stufen. Gemessen 27.12.2026 (Laufen, `hd1910-chris`, 384 Enten, ein Startwert, 100 Runden ab `velocity_hd1910`): von vorn 0,075 m/s und 19 von 32 Stürzen, ab 2000 0,112 m/s und 11 von 32; der Anfang selbst 0,249 m/s und 25 von 32 |
+| `curriculumFrom` | optional, nur mit `startFrom`: die Runde, bei der die Lehrpläne des Rezepts zu Beginn stehen (`kern_lehrer --lehrplan-ab`). Ein Netz, das sie schon durchlaufen hat, verlernt in ihren leichten ersten Stufen. Gemessen 27.12.2026 (Laufen, `hd1910-chris`, 384 Enten, ein Startwert, 100 Runden ab `velocity_hd1910`): von vorn 0,075 m/s und 19 von 32 Stürzen, ab 2000 0,112 m/s und 11 von 32; der Anfang selbst 0,249 m/s und 25 von 32. Von vorn fing sich ein langer Lauf später wieder: `ae27c2f9` lief bei Runde 500 -0,057 m/s, in der letzten Prüfung vor seinem Ende bei Runde 758 0,221 m/s |
 
 Das Ende durch die Prüfungen kommt von `mag-bericht.sh`, das mit dem Timer läuft (alle fünf Minuten): Es
 liest `endAfterPasses` aus `/v1/current` und stoppt den Job wie eine Person. Der Lauf steht danach auf
@@ -315,9 +316,8 @@ Feldern wie ein einzelner Auftrag. mag trainiert sie **in ihrer Reihenfolge, ein
 Die erste Stufe, die noch nicht gegeben wurde, beginnt, sobald kein Training läuft, pausiert oder wartet.
 Jede Stufe hat ihren eigenen Schlüssel (der Hash dieser Stufe allein, bei einem eigenen Servo mit dessen
 Profil; ein einzelner Auftrag behält den Hash der Datei, den er immer hatte): Eine Stufe dahinter
-anhängen oder eine daneben ändern lässt die übrigen, was sie waren. Ein Release mit anderem Trainer
-wartet, solange die **laufende** Stufe in ihm unverändert steht; ändert es sie oder nimmt es sie heraus,
-ersetzt es ihr Training sofort, mit Absicht.
+anhängen oder eine daneben ändern lässt die übrigen, was sie waren. Solange eine Stufe
+trainiert, wartet jedes Release, auch eines, das sie selbst ändert (unten, „Während der Auftrag trainiert“).
 
 So entsteht, was die Ente braucht, wie bei Pollen (`microduck_rl/docs/velstand_policy.md`): erst der
 Lauf-Lehrer, dann der Aufsteh-Lehrer, dann das eine Netz, das von beiden lernt. Für die HD-1910-Ente
@@ -400,15 +400,19 @@ Roboter, für den es trainiert ist (`kern_lehrer --eval n.onnx --task velocity -
 - Die Prüfung läuft auf einem Kern mit niedrigster Priorität, drei bis fünf Minuten;
   `KERN_NETZ_PRUEFEN=0` schaltet sie ab.
 
-**Während der Auftrag trainiert, wartet ein Release, das anders rechnet** (ein anderer Trainer): Es
-gäbe dem Auftrag einen neuen Lauf (am 6.12.2026, als das noch „von null“ hieß, kostete eine Änderung
-aus anderer Arbeit an main so 571 Iterationen). Es kommt, sobald der Lauf fertig ist oder gestoppt wird; das Update sagt alle fünf
-Minuten, dass es wartet. Ein Release mit demselben Trainer (etwa schneller, Bit für Bit gleich) kommt
-sofort, und ein anderes Training (aus dem Studio) hält kein Release auf. Ebenso ein Release, das den
-Dauerauftrag selbst ändert oder entfernt (`keeps_order`: der Auftrag des Release gegen den des
-Checkouts, nach einem `git fetch`): Es ersetzt den laufenden Auftrag mit Absicht. So kommt eine
-Korrektur der Physik, auf der der Auftrag trainiert, mit einer neuen Notiz im Auftrag sofort; ohne
-sie wartet sie wie jedes andere Release.
+**Während der Auftrag trainiert, wartet jedes Release** – mit anderem Trainer, mit demselben, mit geänderter Stufe oder
+geändertem Roboter-Profil. Ein begonnenes Training läuft durch; das Update sagt alle fünf Minuten, dass es wartet, und kommt,
+sobald der Lauf fertig ist oder gestoppt wird. (Vorher ersetzte ein Release mit geänderter Stufe das Training mit Absicht, und
+eines mit demselben Trainer startete den Dienst neu. Am 27.12.2026 gingen so zwei Läufe an einem Morgen verloren, 758 und 367
+Runden.) Ein anderes Training, aus dem Studio, hält kein Release auf.
+
+Beenden kann das laufende Training nur ein Release, dessen Dauerauftrag genau diesen Lauf nennt: `"replaces": "<die ersten acht
+Zeichen der Job-ID oder mehr>"`, neben `stufen`. Das wirkt einmal, für diesen einen Lauf (`replaces_it`).
+
+Ein Lauf behält den Roboter, mit dem er begann: Der Dienst kopiert das Profil des eigenen Servos beim ersten Start in den Job
+(`robot.json`). Ein Checkpoint enthält die Enten dieses Roboters; mit einem geänderten Profil nahm der Trainer ihn nicht an
+(`cannot resume from …`, der Lauf `da3ea585` endete daran). Passt ein Checkpoint aus einem anderen Grund nicht, lernt das
+Gelernte mit frischen Enten weiter (`--weiter-von`), statt dass der Lauf als Fehler endet.
 
 ## Bericht: was mag tut, von überall lesbar
 
@@ -579,8 +583,7 @@ curl -fsS -H 'X-Kern-Lehrer: 1' http://127.0.0.1:8799/v1/jobs | python3 -m json.
 ~~~
 
 Ein mag mit älterem Dienst kennt `GET /v1/jobs` nicht; der Lehrer sagt das. Es kommt mit dem nächsten
-Update (Dienstdatei neu, Trainer gleich: sofort, ein laufendes Training geht vom letzten Checkpoint
-weiter).
+Update (nach einem laufenden Training des Dauerauftrags).
 
 ## Prüfungen
 

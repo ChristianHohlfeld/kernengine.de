@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -638,7 +639,43 @@ class RemoteTest(unittest.TestCase):
             self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"hd1910-chris","iterations":300})[0],200)
             self.wait(lambda d:d["state"]=="running" and argv.exists())
             self.assertEqual(self.job()["config"]["servo"],"hd1910-chris")
-            self.assertIn("--profil "+str(servos/"hd1910-chris.json"),argv.read_text().splitlines()[-1])
+            robot=self.server.job.dir/"robot.json"   # (copied into the job: a training keeps the robot it began with)
+            self.assertIn("--profil "+str(robot),argv.read_text().splitlines()[-1])
+            self.assertEqual(robot.read_text(),"{}")
+            self.server.job.control("stop");self.server.job.thread.join(10)
+
+    def test_a_training_goes_on_when_its_robots_profile_changes(self):
+        # 27.12.2026 on mag: a release changed the robot's profile under a running training. Its checkpoint holds the ducks of
+        # the robot it began with, the trainer refused it, and 367 rounds were lost. Now the job keeps its robot; and where a
+        # checkpoint does not fit all the same, what was learned goes on.
+        servos=self.root/"servos";servos.mkdir()
+        profile=servos/"hd1910-chris.json";profile.write_text('{"robotHead": 0.36}')
+        argv=self.root/"argv"
+        refuses=FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n"
+            "if '--resume' in args and Path("+repr(str(self.root/"refuse"))+").exists():print('cannot resume from '+args[args.index('--resume')+1],flush=True);sys.exit(1)\n",1)
+        Path(self.server.binary).write_text(refuses)
+        with patch.object(remote,"SERVO_DIR",servos):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"servo":"hd1910-chris","iterations":400})[0],200)
+            self.wait(lambda d:d["state"]=="running" and (d["stats"] or {}).get("iteration",0)>=3)
+            time.sleep(.2)
+            self.server.job.control("stop",by_service=True);self.server.job.thread.join(10)
+            profile.write_text('{"robotHead": 0.38}')
+            self.server.retry()
+            self.wait(lambda d:d["state"]=="running" and len(argv.read_text().splitlines())==2)
+            robot=self.server.job.dir/"robot.json"
+            self.assertEqual(robot.read_text(),'{"robotHead": 0.36}')
+            self.assertIn("--profil "+str(robot),argv.read_text().splitlines()[-1])
+            self.assertIn("--resume",argv.read_text().splitlines()[-1])
+            time.sleep(.3)
+            self.server.job.control("stop",by_service=True);self.server.job.thread.join(10)
+            before=struct.unpack_from("<Ii",(self.server.job.dir/"resume.ckpt").read_bytes())[1]
+            self.assertGreater(before,3)
+            (self.root/"refuse").touch()
+            self.server.retry()
+            self.wait(lambda d:d["state"]=="running" and len(argv.read_text().splitlines())==4 and (d["stats"] or {}).get("iteration",0)>before)
+            last=argv.read_text().splitlines()[-1]
+            self.assertIn("--weiter-von "+str(self.server.job.dir/"resume.ckpt"),last)
+            self.assertNotIn("--resume",last)
             self.server.job.control("stop");self.server.job.thread.join(10)
 
     def test_info_says_what_this_mag_trains(self):

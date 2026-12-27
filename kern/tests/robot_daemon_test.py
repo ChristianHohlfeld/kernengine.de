@@ -1814,15 +1814,18 @@ def main():
         check(isinstance(st.get("tick_hz"), (int, float)) and 45 <= st["tick_hz"] <= 51 and 0 < st.get("tick_ms", 0) < 20 and st.get("tick_worst_ms", 99) >= st["tick_ms"],
               f"the state says the controller's pace ({st.get('tick_hz')} Hz, {st.get('tick_ms')} ms, slowest {st.get('tick_worst_ms')})")
         check(all(r["torque"] == 1 for r in st["rows"]), "every servo armed while walking")
-        # (The pose a network stands in is checked on velstand, below: the virtual servos stand at their goals
-        # at once and the virtual IMU never moves, and on that alpha_stand keeps moving - measured, hip pitch
-        # between -0.73 and 0.02 rad in six seconds - where velstand settles within 0.01 rad.)
+        # (The pose a network stands in is checked on velstand, below, as the mean of three seconds: the virtual servos
+        # stand at their goals at once and the virtual IMU never moves, so a network swings its legs about its pose and
+        # one moment says nothing - measured 27.12.2026: 0.11 to 0.78 rad off, the mean 0.13 to 0.22, also on a busy
+        # computer. The same duck without a floor under it may count as one in a hand: the pause when lifted is off.)
         stand = {22: -0.4579, 12: 0.4579, 24: 0.453, 14: -0.453}
         check(ws.op("goal", id=22, pos=2000)["ok"] is False, "while walking nothing else drives the servos")
-        st = ws.op("state")
-        check(st.get("driving") in ("walk", "stand"), f"Kern's controller drives ({st.get('driving')})")
-        # the robot log for the digital twin (without the pause when lifted: held, no network runs and nothing is logged)
+        # (without the pause when lifted: held, no network runs, and nothing is logged for the digital twin below)
         check(ws.op("pickup", pickup="off")["ok"], "(the controller without the pause when lifted)")
+        end = time.time() + 5   # (set anew, the controller begins with the rise)
+        while (st := ws.op("state")).get("driving") == "rise" and time.time() < end:
+            time.sleep(0.1)
+        check(st.get("driving") in ("walk", "stand"), f"Kern's controller drives ({st.get('driving')})")
         time.sleep(2.2)   # (with the log and the twin below: three seconds on end, the checklist's "stood")
         ws.op("log", on=True)
         time.sleep(1.0)
@@ -1960,11 +1963,18 @@ def main():
         check(ws.op("policy", file="velstand.onnx", onnx=base64.b64encode(own_vel).decode())["ok"] and ws.op("hello").get("velstand") == "file", "the Lehrer's velstand as velstand.onnx is the file in --policies now")
         check(ws.op("hello").get("gait") == "velstand", "the gait is velstand")
         ws.logs.clear()
+        check(ws.op("pickup", pickup="off")["ok"], "(without the pause when lifted)")
         ws.op("walk", on=1)
-        time.sleep(1.8)
-        st = ws.op("state")
-        check(st.get("driving") in ("walk", "held"), f"the velstand gait drives ({st.get('driving')})")
-        check(all(abs(next(r for r in st["rows"] if r["id"] == i)["rad"] - v) < 0.35 for i, v in stand.items()), "standing on velstand: hips and ankles near the trained default pose")
+        seen, drove, end = [], set(), time.time() + 12
+        while len(seen) < 60 and time.time() < end:
+            st = ws.op("state")
+            if st.get("driving") != "rise":
+                drove.add(st.get("driving"))
+                seen.append({r["id"]: r["rad"] for r in st["rows"]})
+            time.sleep(0.05)
+        check(drove == {"walk"} and len(seen) == 60, f"the velstand gait drives ({sorted(map(str, drove))})")
+        off = max((abs(sum(r[i] for r in seen) / max(1, len(seen)) - v) for i, v in stand.items()), default=9)
+        check(off < 0.35, f"standing on velstand: hips and ankles about the trained default pose, over three seconds ({off:.2f} rad)")
         said = [m["text"] for m in ws.logs if m.get("cat") == "policy"]
         check(any(t.startswith("velstand.onnx (the file in ") and "trained by Kern for this duck's HD-1910 servos" in t for t in said) and not any("this duck has HD-1910" in t for t in said),
               f"velstand: the Lehrer's network is said to be this duck's ({said})")

@@ -697,12 +697,18 @@ class Job:
                             for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf"),("curriculumFrom","--lehrplan-ab")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
-                            # One's own servo is its profile file (validate: the name is one of this checkout's).
+                            # One's own servo is its profile file (validate: the name is one of this checkout's), copied into the
+                            # job at its first start: a training keeps the robot it began with. Its checkpoint holds the ducks of
+                            # that robot - with the checkout's profile changed under it, it could not go on (27.12.2026).
                             if "servo" in cfg and cfg["servo"] not in SERVOS:
-                                own = servo_file(cfg["servo"])
-                                if own is None:
-                                    raise RuntimeError("the servo profile kern/servos/%s.json is gone" % cfg["servo"])
-                                cmd[cmd.index("--profil")+1] = str(own)
+                                robot = self.dir/"robot.json"
+                                if not robot.is_file():
+                                    own = servo_file(cfg["servo"])
+                                    if own is None:
+                                        raise RuntimeError("the servo profile kern/servos/%s.json is gone" % cfg["servo"])
+                                    shutil.copyfile(own,robot.with_suffix(".new"))
+                                    os.replace(robot.with_suffix(".new"),robot)
+                                cmd[cmd.index("--profil")+1] = str(robot)
                             resume = self.dir/"resume.ckpt"
                             # A checkpoint holds its ducks: it only continues with as many workers as
                             # it was saved with (workers.json; all of them when it does not say). With
@@ -749,44 +755,55 @@ class Job:
                                     kept["start"] = starts[0]
                                 cmd += ["--lehrer-stand",str(kept["stand"]),"--lehrer-lauf",str(kept["walk"]),"--warmstart-von",str(kept["start"])]
                             with open(self.dir/"training.log","a" if resume.is_file() else "w",encoding="utf-8") as log:
-                                with self.lock:
-                                    if self.stop.is_set():
-                                        state,message = "stopped","Stopped before training"
-                                    else:
-                                        atomic_json(shape,{"workers":threads})
-                                        self.proc = subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
-                                            text=True,bufsize=1,start_new_session=True,pass_fds=lease_fds)
-                                        self.change("running","Learning on MAG")
-                                if self.proc:
-                                    for line in self.proc.stdout:
-                                        log.write(line); log.flush()
-                                        if line.startswith(("imitating the demonstration:", "  round ")):
-                                            with self.lock:
-                                                if self.state == "running":
-                                                    self.message = line.strip()[:300]
-                                                    self.persist()
-                                        if line.startswith("KERN_PROGRESS "):
-                                            stats = json.loads(line[len("KERN_PROGRESS "):])
-                                            with self.lock:
-                                                self.report = stats.get("report",self.report)
-                                                self.stats = stats
-                                                if self.state == "running": self.message = "Learning on MAG"
-                                            if stats.get("snapshot"):
-                                                self.snapshot()
-                                            else:
-                                                with self.lock: self.persist()
-                                    code = self.proc.wait()
-                                    self.snapshot()
-                                    if code != 0:
-                                        state,message = "error","Native training exited with code "+str(code)
-                                    elif self.stop.is_set() and self.interrupted:
-                                        state,message = "stopped","Saved as MAG's service ended; it continues when the service starts again"
-                                    elif self.stop.is_set():
-                                        state,message = "stopped","Stopped; latest network and checkpoint kept"
-                                    elif self.network:
-                                        state,message = "done","Training complete"
-                                    else:
-                                        state,message = "error","Trainer completed without an ONNX network"
+                                while True:
+                                    refused = False
+                                    with self.lock:
+                                        if self.stop.is_set():
+                                            state,message = "stopped","Stopped before training"
+                                        else:
+                                            atomic_json(shape,{"workers":threads})
+                                            self.proc = subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                                text=True,bufsize=1,start_new_session=True,pass_fds=lease_fds)
+                                            self.change("running","Learning on MAG")
+                                    if self.proc:
+                                        for line in self.proc.stdout:
+                                            log.write(line); log.flush()
+                                            refused = refused or line.startswith("cannot resume from ")
+                                            if line.startswith(("imitating the demonstration:", "  round ")):
+                                                with self.lock:
+                                                    if self.state == "running":
+                                                        self.message = line.strip()[:300]
+                                                        self.persist()
+                                            if line.startswith("KERN_PROGRESS "):
+                                                stats = json.loads(line[len("KERN_PROGRESS "):])
+                                                with self.lock:
+                                                    self.report = stats.get("report",self.report)
+                                                    self.stats = stats
+                                                    if self.state == "running": self.message = "Learning on MAG"
+                                                if stats.get("snapshot"):
+                                                    self.snapshot()
+                                                else:
+                                                    with self.lock: self.persist()
+                                        code = self.proc.wait()
+                                        if code != 0 and refused and "--resume" in cmd and not self.stop.is_set():
+                                            # Its ducks do not fit any more, what it has learned does: the learner goes on, with fresh ducks.
+                                            cmd[cmd.index("--resume")] = "--weiter-von"
+                                            log.write("its learner goes on with fresh ducks\n"); log.flush()
+                                            self.proc.stdout.close()
+                                            self.proc = None
+                                            continue
+                                        self.snapshot()
+                                        if code != 0:
+                                            state,message = "error","Native training exited with code "+str(code)
+                                        elif self.stop.is_set() and self.interrupted:
+                                            state,message = "stopped","Saved as MAG's service ended; it continues when the service starts again"
+                                        elif self.stop.is_set():
+                                            state,message = "stopped","Stopped; latest network and checkpoint kept"
+                                        elif self.network:
+                                            state,message = "done","Training complete"
+                                        else:
+                                            state,message = "error","Trainer completed without an ONNX network"
+                                    break
                 finally:
                     if self.proc and self.proc.poll() is None:
                         with contextlib.suppress(ProcessLookupError):
