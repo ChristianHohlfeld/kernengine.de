@@ -384,6 +384,7 @@ struct StandupTrial {
   f32 height = 0;        // the trunk's height at the end, m
   f32 tilt = 0;          // its tilt at the end, degrees
   f32 peak_spin = 0;     // the fastest the trunk turned on the way, rad/s (how violent the rise is)
+  bool struck = false;   // it had been up and its head met the floor again: too much swing, then up once more or not
 };
 struct StandupReport {
   StandupTrial trial[kStandupStarts];
@@ -396,6 +397,7 @@ StandupReport evaluate_standup(ActFn act, void* user, const Recipe& recipe);
 /// end up, of how many, per kind of start (front, back, sitting, standing).
 struct StandupSweep {
   i32 episodes = 0, up = 0;
+  i32 struck = 0;        // ... in how many its head met the floor after it had been up (StandupTrial::struck)
   i32 started[4] = {}, got_up[4] = {};
 };
 StandupSweep evaluate_standup_randomised(ActFn act, void* user, const Recipe& recipe, i32 episodes, u64 seed);

@@ -345,6 +345,11 @@ std::pair<bool, std::string> judge_standup(const Options& o, const game::WalkerP
                 recipe.servo.name.c_str());
     std::printf("  up %d of %d:", w.up, w.episodes);
     for (i32 k = 0; k < 4; ++k) std::printf(" %s %d of %d%s", standup_start_name(k), w.got_up[k], w.started[k], k < 3 ? "," : "\n");
+    // (not part of the verdict, which asks how it ends: a duck may be up at the end and have struck its head on the way)
+    std::string struck;
+    for (i32 k = 0; k < kStandupStarts; ++k)
+      if (r.trial[k].struck) struck += (struck.empty() ? " (clean robot: from " : ", ") + std::string(standup_start_name(k));
+    std::printf("  head on the floor again after it had been up: %d of %d%s\n", w.struck, w.episodes, struck.empty() ? "" : (struck + ")").c_str());
     // The verdict (docs/lehrer.md, "standup"): a network to put on the duck gets up from every start
     // on the clean robot and, as training varies the robot, in nine episodes of ten. The last line of
     // the output, for a script to read; the exit code stays 0.

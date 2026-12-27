@@ -221,6 +221,7 @@ namespace {
 StandupTrial standup_episode(DuckEnv& env, ActFn act, void* user) {
   StandupTrial t;
   i32 since = -1, step = 0;
+  bool been_up = false;
   for (;;) {
     f32 a[kActions];
     act(user, env.observation(), a);
@@ -233,6 +234,9 @@ StandupTrial standup_episode(DuckEnv& env, ActFn act, void* user) {
     const bool up = t.height >= kUpHeight && t.tilt <= kUpTilt;
     if (!up) since = -1;
     else if (since < 0) since = step;
+    been_up = been_up || up;
+    if (game::GameWorld::WalkerGroundForces f; been_up && !t.struck && env.world().walker_ground_forces(env.duck(), f))
+      t.struck = f.head.x != 0 || f.head.y != 0 || f.head.z != 0;
     if (s.terminal || s.timeout) break;
   }
   const i32 last_second = static_cast<i32>(std::lround(1.0f / kControlDt));
@@ -279,6 +283,7 @@ StandupSweep evaluate_standup_randomised(ActFn act, void* user, const Recipe& re
     ++r.episodes;
     ++r.started[kind];
     r.up += t.up;
+    r.struck += t.struck;
     r.got_up[kind] += t.up;
   }
   return r;
@@ -294,6 +299,7 @@ std::string standup_report_json(const StandupReport& r) {
     x.set("height", static_cast<f64>(t.height));
     x.set("tilt", static_cast<f64>(t.tilt));
     x.set("peakSpin", static_cast<f64>(t.peak_spin));
+    x.set("struck", t.struck);
     v.set(standup_start_name(k), x);
   }
   v.set("up", static_cast<f64>(r.up()));
