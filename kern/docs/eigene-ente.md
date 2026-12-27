@@ -155,18 +155,25 @@ up“). Mit dem Kopf des Modells (295 g): velstand 2 von 64, der Aufsteher (alph
 16 von 64 (auf in 48 von 64), der Aufsteher 6 von 64 (auf in 62 von 64). Die Trägheit des Kopfes wächst im Training mit seinem
 Gewicht und der Lage seines Schwerpunkts mit (`set_micro_duck_servo`).
 
-Die gebaute Ente blieb nach dem Aufstehen nie stehen und fiel immer nach hinten (Chris, 27.12.2026). Simuliert auf
-`hd1910-chris`, je 32 Aufstehversuche aus Bauch, Rücken, Sitz und Seite:
+Die gebaute Ente blieb nach dem Aufstehen nie stehen und fiel immer nach hinten (Chris, 27.12.2026). Der ganze Regler von
+`kern_robotd` (Netze, Antwort auf einen Sturz, „in der Hand“) auf der Ente mit 0,782 kg, der Schwerpunkt des Kopfes 5 mm hinter
+und 5 mm über dem des Modells, 24 Würfe in beliebiger Lage, 12 s:
 
-| Was anders ist | velstand steht am Ende | kippt nach hinten | Aufsteher steht am Ende | kippt nach hinten |
+| Kopf | velstand: am Ende oben | nach hinten gekippt | alpha: am Ende oben | nach hinten gekippt |
 |---|---|---|---|---|
-| nur der schwere Kopf | 24 | 8 | 28 | 0 |
-| dazu Gyro-Median des Daemons und 1 Takt später | 15 | 14 | 26 | 4 |
-| dazu Gyro-Median des Daemons und 2 Takte später | 3 | 24 | 13 | 23 |
-| Kopf des Modells, Gyro-Median und 2 Takte später | 9 | 26 | 16 | 25 |
+| 295 g (Modell) | 24 | 2 | 24 | 2 |
+| 360 g | 24 | 3 | 24 | 1 |
+| 380 g | 17 | 15 | – | – |
+| 390 g | 10 | 16 | – | – |
+| 400 g | 2 | 19 | 24 | 4 |
+| 420 g | – | – | 24 | 4 |
+| 400 g, Messwerte 2 Takte später, Gyro-Median | – | – | 24 | 4 |
 
-Darum trainiert das Profil mit bis zu 0,04 s späteren Messwerten (`sensorDelayMax`) und dem Median des Daemons
-(`sensorFilter`). Wie spät sie auf der gebauten Ente wirklich kommen, ist noch nicht gemessen.
+Danach 12 s Laufen (16 Würfe, 400 g): alpha ohne Sturz 16 von 16 mit 0,21 m/s, velstand 2 von 16. **Mit schwerem Kopf also die
+Gangart „alpha“ wählen** (Roboter-Panel). Verspätete Messwerte allein (2 Takte, Kopf 360 g) werfen unter diesem Regler keine
+der beiden um; im strengeren Zufall des Trainings (Stöße, Nullpunkte, IMU schief montiert) kosten sie viel, darum trainiert das
+Profil mit bis zu 0,04 s (`sensorDelayMax`) und dem Median des Daemons (`sensorFilter`). An der gebauten Ente ist beides nicht
+gemessen: weder ihr Kopf noch die Verspätung.
 
 „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
 und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).

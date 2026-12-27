@@ -280,11 +280,12 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Schritt 6). mag trainiert dafür Aufstehen, dann Laufen (`mag-auftrag.json`). Chris: „zu viel Schwung direkt
    nach hinten – jedes Mal“ – die Simulation zeigt es: Kopf wieder am Boden, nachdem sie stand, bei velstand in 16 von 64, beim
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
-   stehen geblieben. Durchgerechnet (27.12.2026): Akku, Reibung, Spiel, Nullpunkte bis 6°, Kraft erklären „immer nach hinten“
-   nicht; der schwere Kopf zusammen mit verspäteten Messwerten schon (Gyro-Median des Daemons und zwei Takte: velstand steht
-   in 3 von 32, nach hinten 24). Vorzeichen, Achsen und Maßstab des kissqy-IMU-Boards stimmen mit dem Decoder überein (in
-   seiner Firmware nachgelesen). Sein Profil trainiert darum mit `sensorDelayMax` 0,04 s und `sensorFilter`; auf dieser Ente
-   schlägt der eingebaute Aufsteher in 20 von 64 auf, ein neuer muss deutlich darunter liegen. **Nicht gemessen:** wie spät die
+   stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den
+   Kopf bis 370 g und kippt ab 380 g nach hinten (400 g: 2 von 24 oben); alpha steht bis 420 g 24 von 24 auf und läuft mit
+   400 g 16 von 16. Mit schwerem Kopf also Gangart alpha. Akku, Reibung, Spiel, Nullpunkte bis 6° und Verspätung allein
+   erklären „jedes Mal“ nicht. Vorzeichen, Achsen und Maßstab des kissqy-IMU-Boards stimmen mit dem Decoder überein (in seiner
+   Firmware nachgelesen). Sein Profil zieht den Kopf von 335 bis 425 g. Sein Profil trainiert darum mit `sensorDelayMax` 0,04 s und `sensorFilter`; auf dieser Ente
+   schlägt der eingebaute Aufsteher in 26 von 64 auf, ein neuer muss deutlich darunter liegen. **Nicht gemessen:** wie spät die
    Messwerte auf seiner Ente wirklich kommen – das zeigt eine Aufzeichnung des Geists beim Aufstehen. Als Nächstes: die gemessenen Zahlen in sein
    Profil (die Stufen dann mit dem Lauf weiter statt `startFrom`), der fertige Läufer auf die Ente; danach velstand, sobald
    sein Aufsteher auch als Lehrer besteht (`--als-lehrer`). Eine Messung über die Waage mit vorgebeugtem Hals war Chris zu
