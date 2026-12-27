@@ -52,6 +52,7 @@
   "robotMassMax": 0.8199999928474426,
   "robotMass": 0.782,
   "robotHead": 0.36,
+  "robotHeadForward": -0.005,
   "robotHeadUp": 0.005,
   "robotHeadSpread": 0.04,
   "robotHeadPlace": 0.01
