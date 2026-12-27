@@ -67,11 +67,17 @@ class Ws:
         self.buf, self.seq, self.logs, self.twins = b"", 0, [], []
 
     def send(self, obj):
+        """One message, masked as a client must - a large one (a network) in pieces with a ping between them, as a browser sends it."""
         data = json.dumps(obj).encode()
-        mask = os.urandom(4)
-        n = len(data)
-        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
-        self.s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+        def frame(first, part):
+            mask, n = os.urandom(4), len(part)
+            head = bytes([first]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
+            self.s.sendall(head + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(part)))
+        parts = [data[i:i + 131072] for i in range(0, len(data), 131072)]
+        for k, part in enumerate(parts):
+            frame((0x80 if k == len(parts) - 1 else 0) | (1 if k == 0 else 0), part)
+            if k == 0 and len(parts) > 1:
+                frame(0x89, b"still there?")
 
     def frame(self):
         while True:
@@ -83,7 +89,9 @@ class Ws:
                     n, at = struct.unpack(">Q", self.buf[2:10])[0], 10
                 if n < 126 or at > 2:
                     if len(self.buf) >= at + n:
-                        data, self.buf = self.buf[at:at + n], self.buf[at + n:]
+                        opcode, data, self.buf = self.buf[0] & 0x0F, self.buf[at:at + n], self.buf[at + n:]
+                        if opcode == 10:   # (the answer to a ping)
+                            continue
                         return json.loads(data)
             chunk = self.s.recv(65536)
             if not chunk:
@@ -1671,8 +1679,9 @@ def main():
               "... and the log says that Pollen's file is not the one that stands it")
         check(any(m.get("cat") == "policy" and "alpha_walking.onnx in " in m.get("text", "") and "is not one Kern's Lehrer trained (Pollen's is for XL330 servos)" in m["text"] for m in h.get("log", [])),
               "... and the log says that Pollen's file is not the one that walks")
-        bare = subprocess.Popen([exe, "--virtual", "--http", "0", "--https", "0", "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--ssh-home", ssh_home,
-                                 "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", tempfile.mkdtemp(prefix="robotd-state-")], stdout=subprocess.PIPE, text=True, env=env)
+        bare_args = [exe, "--virtual", "--http", "0", "--https", "0", "--policies", tempfile.mkdtemp(prefix="robotd-nonets-"), "--ssh-home", ssh_home,
+                     "--site", "https://example.invalid", "--web", os.path.join(KERN, "web"), "--state", tempfile.mkdtemp(prefix="robotd-state-")]
+        bare = subprocess.Popen(bare_args, stdout=subprocess.PIPE, text=True, env=env)
         try:
             line = bare.stdout.readline()
             check("networks of the policy set" in line and int(line.split(": ")[1].split()[0]) == 3, "an empty --policies: the three networks built in (" + line.strip() + ")")
@@ -1687,6 +1696,15 @@ def main():
             check(bws.op("gait", gait="alpha")["gait"] == "alpha", "an empty --policies: the gait alpha chosen")
             walks_as_trained(bws, "an empty --policies, alpha", "built in")
             bws.op("walk", on=0)
+        finally:
+            bare.terminate()
+            bare.wait()
+        # The gait chosen is the duck's after a restart too: one with a heavy head stands on alpha and falls on velstand.
+        bare = subprocess.Popen(bare_args, stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            bare.stdout.readline()
+            bws = Ws(int(bare.stdout.readline().split("0.0.0.0:")[1].split("/")[0]))
+            check(bws.op("hello").get("gait") == "alpha", "started again: the gait chosen before (alpha)")
         finally:
             bare.terminate()
             bare.wait()
@@ -1979,6 +1997,12 @@ def main():
               f"Pollen's alpha_stand.onnx is not taken as this duck's stand-up network ({no.get('error')})")
         check(ws.op("policy", file="alpha_stand.onnx", onnx=base64.b64encode(stand_own).decode())["ok"] and ws.op("hello").get("alpha_stand") == "file",
               "the Lehrer's stand-up network as alpha_stand.onnx is the file in --policies now")
+        # Without a name (the panel's "Network from a file") each goes where it was trained for; what is for no place is refused.
+        for net, place in ((stand_own, "alpha_stand.onnx"), (own, "alpha_walking.onnx")):
+            took = ws.op("policy", onnx=base64.b64encode(net).decode())
+            check(took["ok"] and took.get("file") == place, f"a network without a name goes to {place} ({took.get('file')}, {took.get('error')})")
+        no = ws.op("policy", onnx=base64.b64encode(stand_pollens).decode())
+        check(not no["ok"], f"... Pollen's without a name is not taken ({no.get('error')})")
         for setting, says in (("off", None), ("auto", "the pause when lifted: on while the duck stands (alpha_stand), off while alpha_walking.onnx walks"), ("on", "the pause when lifted is on")):
             ws.op("pickup", pickup=setting)
             ws.logs.clear()

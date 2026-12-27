@@ -303,6 +303,18 @@ check(await until(async () => /^Stands still/.test((await card()).state), 15000)
   check(await until(async () => !(await page.locator("#rbTake").isVisible()) && /^Stands still/.test((await card()).state), 15000), "the driving device gone: the first one's card is its own again (" + JSON.stringify(await card()) + ")");
 }
 
+// A network from a file: it takes the place it was trained for, and the duck goes on in the gait that uses it.
+{
+  const gait = () => page.$eval("#rbGait", e => e.value);
+  check(await gait() === "velstand", "the gait nobody chose is velstand");
+  await page.setInputFiles("#rbNetworkFile", path.resolve("kern/policies/standup_hd1910.onnx"));
+  check(await until(async () => await gait() === "alpha", 15000), "a stand-up network from a file: the duck goes on in the gait alpha");
+  const said = await page.evaluate(() => window.KernStudio.robot.call("hello"));
+  check(said.alpha_stand === "file" && said.gait === "alpha", `... and gets up with it (${said.alpha_stand}, ${said.gait})`);
+  await page.selectOption("#rbGait", "velstand");
+  check(await until(async () => (await page.evaluate(() => window.KernStudio.robot.call("hello"))).gait === "velstand", 15000), "... and back to velstand by the field");
+}
+
 // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
 let w = await step("Weighed");
 check(!w.done && await page.$eval("#rbWeight", e => e.value) === "", "not weighed yet");

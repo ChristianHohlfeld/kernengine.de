@@ -419,9 +419,9 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
   - Unter den Wahlen steht in einem Satz, was „Start“ beginnt (Aufgabe, Roboter, Obergrenze, Enten, Ende).
   - **Ergebnis:** Fortschritt, Kurve und frühere Läufe wie bei jedem Lauf auf mag; beim Laufen die Prüfung
     auf den Kacheln, beim Aufstehen „Am Ende oben (von 5 Startlagen)“. Ein Laufnetz läuft mit jedem
-    Checkpoint auf der Testbühne vor und geht mit **„Als Laufnetz auf die echte Ente“** an das Roboter-Panel
-    (bei Gangart alpha als `alpha_walking.onnx`; die Ente muss dort verbunden sein). Ein Aufsteh-Netz lässt
-    sich herunterladen; zeigen oder senden kann das Studio es noch nicht.
+    Checkpoint auf der Testbühne vor. Lauf- und Aufsteh-Netze gehen mit **„Auf die echte Ente“** an das Roboter-Panel, jedes
+    an seine Stelle (`velstand.onnx`, `alpha_walking.onnx`, `alpha_stand.onnx`), und die Ente nimmt die Gangart dazu; sie muss
+    dort verbunden sein.
   - Ein mag mit älterem Dienst nennt weder Aufgaben noch Roboter: Das Panel bietet dann nur die Bewegung
     des Levels für Pollens Servos an und sagt das.
 - **Training:** standardmäßig lokal in Web Workern der Seite, je Worker ein `kern_lehrer.wasm` (Sammler und ein Lerner).
