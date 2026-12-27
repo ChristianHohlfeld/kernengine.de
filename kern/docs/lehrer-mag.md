@@ -251,9 +251,10 @@ Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`val
 | `servo` | optional, ein Name aus `servos` oder `ownServos`; ohne: Pollens `xl330` |
 | `robotMass` | optional, das Gewicht der gebauten Ente in kg (0,3 bis 2); ohne: aus dem Bereich des Servoprofils |
 | `robotToes` | optional, nur mit `robotMass`: was davon unter den Fußspitzen steht, in kg (`kern_lehrer --zehen`; docs/eigene-ente.md, Schritt 6) |
+| `robotHead` | optional, nur mit `robotMass`: was davon der Kopf ist, mit Hals und Schnabel, in kg (`kern_lehrer --kopf`; docs/eigene-ente.md, Schritt 6) |
 | `endAfterPasses` | optional, 1 bis 100: Das Training endet, sobald so viele geprüfte Netze in Folge bestanden haben („Stufen“, unten); `iterations` ist dann die Obergrenze. Wirkt nur bei Aufgaben aus `checkedTasks` – das Studio bietet es nur dort an |
 | `goOnFrom` | optional, bis zu 32 Job-IDs: der Dienst nimmt den weitesten Lauf derselben Aufgabe und Servos („Weiter statt von null“); das Studio nennt die früheren Läufe der Aufgabe aus `GET /v1/jobs` |
-| `startFrom` | optional, nur `"alpha_stand"` und nur bei `standup`, nicht neben `goOnFrom`: Das Training beginnt als Pollens `alpha_stand` (in den Job kopiert, `kern_lehrer --warmstart-von`; docs/lehrer.md, „Aufstehen: von null und vom Vorbild“) |
+| `startFrom` | optional, nicht neben `goOnFrom`: das Netz, als das es beginnt – `"velocity_hd1910"` (Laufen) und `"standup_hd1910"` (Aufstehen), die eingebauten Netze aus `kern/policies` für eine Ente, die anders wiegt, oder bei `standup` `"alpha_stand"`: Das Training beginnt als Pollens `alpha_stand` (in den Job kopiert, `kern_lehrer --warmstart-von`; docs/lehrer.md, „Aufstehen: von null und vom Vorbild“) |
 
 Das Ende durch die Prüfungen kommt von `mag-bericht.sh`, das mit dem Timer läuft (alle fünf Minuten): Es
 liest `endAfterPasses` aus `/v1/current` und stoppt den Job wie eine Person. Der Lauf steht danach auf

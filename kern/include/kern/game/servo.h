@@ -58,6 +58,16 @@ struct ServoProfile {
   /// (kg; 0: not measured). With robot_mass it says how far forward the centre of mass is; what differs
   /// from the model is taken as the trunk's, where the battery and the board are (duck_balance).
   f32 robot_toes = 0;
+  /// What of it the head is (kg; 0: not measured, the model's): everything the neck's first joint carries - neck, head
+  /// and beak. What differs from the model sits in the head's own
+  /// link, and the trunk has that much less: the whole weight stays robot_mass.
+  f32 robot_head = 0;
+  /// ... and where its centre of mass is, against the model's in the home pose (m, forward and up; 0: as the model has it).
+  f32 robot_head_forward = 0, robot_head_up = 0;
+  /// Until the head is measured, training draws it per robot: its weight within robot_head +- robot_head_spread (kg), its
+  /// centre of mass within +- robot_head_place of where it is given, forward and up (m). 0: nothing is drawn. A robot that
+  /// nothing is drawn for has the middle.
+  f32 robot_head_spread = 0, robot_head_place = 0;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
@@ -212,6 +222,7 @@ struct DuckBalance {
   f32 heel = 0, toe = 0;          // the ends of the soles
   f32 com = 0, height = 0;        // the centre of mass: forward, and over the floor
   f32 model = 0;                  // ... forward, where the model has it for this weight
+  f32 head = 0, head_model = 0;   // what the head weighs (neck, head, beak), and what the model has for this weight
   f32 trunk_shift = 0;            // what the trunk's centre of mass is moved by for `com` (robot_toes)
 };
 DuckBalance duck_balance(const ServoProfile& profile);
@@ -219,6 +230,8 @@ DuckBalance duck_balance(const ServoProfile& profile);
 /// model's (kDuckBalanceMost: further off is a slip of the key or of the scale)? Else false, and `why`.
 inline constexpr f32 kDuckBalanceMost = 0.025f;
 bool duck_balance_fits(const ServoProfile& profile, std::string* why = nullptr);
+/// Can the head of a Micro Duck weigh that (ServoProfile::robot_head)? Else false, and `why`.
+bool duck_head_fits(const ServoProfile& profile, std::string* why = nullptr);
 /// What the front scale would show were the duck level: it read `toes` (kg) of `mass` with the trunk leaning
 /// forward by `lean` (rad: its IMU's gravity) - on a scale and a book of not quite the same height.
 f32 duck_toes_level(f32 mass, f32 toes, f32 lean);

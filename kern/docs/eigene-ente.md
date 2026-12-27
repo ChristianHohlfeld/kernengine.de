@@ -129,6 +129,26 @@ Ein Akku von 100 g, 3 cm weiter hinten, macht knapp 4 mm. Liegt der Schwerpunkt 
 in der Ente zu verschieben sind. Das ist der schnellste Weg. Geht es nicht: **„Für diese Ente trainieren“** (Schritt 8). Ob ein
 Training einen weit verschobenen Schwerpunkt ausgleicht, ist nicht gemessen.
 
+**Der Kopf** *[gemessen 27.12.2026, simuliert, 0,782 kg; im Modell 295 g mit Hals und Schnabel]*: Nicht nur sein Gewicht zählt,
+auch wo sein Schwerpunkt sitzt. Beides steht im Profil des Roboters (`robotHead`, `robotHeadForward`, `robotHeadUp`; auf der
+Kommandozeile `--kopf` in kg, `--kopf-vor`, `--kopf-hoch` in mm gegen das Modell). Gemessen wird er am abgenommenen Kopf: auf
+der Waage, und auf einem Stift ausbalanciert, einmal aufrecht und einmal auf dem Schnabel. Eine Eingabe im Panel gibt es dafür
+noch nicht.
+
+| Kopf | eingebautes velstand |
+|---|---|
+| 340 g | **besteht**: 0,24 m/s, 2 von 32 Stürzen, 63 von 64 auf |
+| 360 g | 5 von 32 Stürzen, 62 von 64 auf |
+| 360 g, Schwerpunkt 15 mm höher | 16 von 32 Stürzen, 40 von 64 auf |
+| 360 g, 15 mm weiter hinten | 11 von 32 Stürzen, 45 von 64 auf |
+| 380 g | 15 von 32 Stürzen |
+| 410 g | 21 von 32 Stürzen, kommt nicht hoch |
+
+Das reine Aufsteh-Netz (`standup_hd1910`, Gangart alpha) trägt mehr: mit 320 bis 400 g, der Schwerpunkt um 10 mm gestreut, steht
+es in 63 von 64 Episoden auf, auch wenn das ganze Gewicht 5 oder 8 mm weiter hinten sitzt; mit 400 g und 15 mm höher in 32 von 64.
+Der Läufer derselben Gangart fällt mit so einem Kopf in 13 von 32. „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
+und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).
+
 Das Gesamtgewicht verzeiht mehr: Das eingebaute velstand besteht von 0,75 bis 0,90 kg, bei 1,00 kg nicht (docs/walker.md).
 
 ## 7. Servo nachmessen (empfohlen, vor dem ersten Lauf auf dem Boden)

@@ -271,6 +271,14 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    Die Karte führt der Reihe nach: kalibriert → „Stehposition halten“ → wiegen → Start. Vorher sagte sie nach dem
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
+   **Der schwere Kopf** (27.12.2026; Chris: „der Kopf ist wesentlich schwerer … haut sie auf den Hinterkopf“): Gewicht und
+   Schwerpunkt des Kopfes stehen im Profil (`robotHead`, `robotHeadForward`, `robotHeadUp`); bis er gemessen ist, zieht das
+   Training sie je Ente (`robotHeadSpread`, `robotHeadPlace`). Seine Ente ist `kern/servos/hd1910-chris.json`. Das eingebaute
+   velstand und der Läufer fallen mit so einem Kopf, der Aufsteher der Gangart alpha steht auf (`kern/docs/eigene-ente.md`,
+   Schritt 6). mag trainiert dafür Laufen, dann Aufstehen (`mag-auftrag.json`). Als Nächstes: die gemessenen Zahlen in sein
+   Profil (die Stufen dann mit dem Lauf weiter statt `startFrom`), der fertige Läufer auf die Ente; danach velstand, sobald
+   sein Aufsteher auch als Lehrer besteht (`--als-lehrer`). Eine Messung über die Waage mit vorgebeugtem Hals war Chris zu
+   umständlich und zu ungenau und ist nicht im Stack.
    **Ein Gelenk, das gegen etwas drückt, gibt allein nach** (27.12.2026; Chris, als Servo 11 zu viel Strom meldete und die
    ganze Ente losließ: „zu restriktiv“): ohne Regler bekommt es sein Ziel dort, wo es steht (`ease`, `kern/docs/roboter.md`
    „Schutz“), die anderen halten.
