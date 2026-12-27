@@ -246,7 +246,7 @@ class Renderer {
     u32 fog_density, exposure, env_intensity, grade, fog_height_falloff, fog_sun_scatter;
     u32 point_count, point_pos_range, point_color_intensity, point_ranges, point_origin, point_scale;
     u32 shadow_enabled, shadow_map, shadow_projection, shadow_bias, shadow_filter, shadow_texel, shadow_fade;
-    u32 ao_out;
+    u32 ao_out, sun_volume, volume_scale;
   } u_{};
 
   std::unique_ptr<SunShadowMap> shadow_;
@@ -255,6 +255,26 @@ class Renderer {
   ShadowOptions shadow_options_;
   u64 shadow_key_ = 0;
   bool shadow_key_valid_ = false;
+  // View-aligned integral of sun visibility. Four tiles, three quadratic
+  // depth intervals per tile. The end of one tile is the start of the next.
+  class SunVolume {
+    friend class Renderer;
+    bool update(i32 width, i32 height, const Mat4& view, const Mat4& projection, Vec3 eye,
+                const SunShadowMap& shadow, f32 range, f32 density, f32 falloff, bool reused);
+    void destroy(bool context_lost);
+    u32 texture() const { return texture_; }
+
+    Program program_;
+    u32 vao_ = 0, fbo_ = 0, texture_ = 0, map_ = 0, transform_ = 0, grid_ = 0, medium_ = 0, up_ = 0;
+    i32 w_ = 0, h_ = 0;
+    bool ready_ = false, failed_ = false;
+    Mat4 last_transform_;
+    Vec4 last_medium_;
+    Vec3 last_up_;
+  };
+
+  SunVolume sun_volume_;
+  Vec3 volume_scale_{};
   SkyPass sky_pass_;
   BloomPass bloom_;
   AmbientOcclusionPass ao_;

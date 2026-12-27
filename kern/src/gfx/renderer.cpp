@@ -183,6 +183,8 @@ void Renderer::select_program(const Program& program) {
   u_.env_zenith = p.location("uEnvZenith");
   u_.env_horizon = p.location("uEnvHorizon");
   u_.env_ground = p.location("uEnvGround");
+  u_.sun_volume = p.location("uSunVolume");
+  u_.volume_scale = p.location("uVolumeScale");
   u_.fog_density = p.location("uFogDensity");
   u_.exposure = p.location("uExposure");
   u_.env_intensity = p.location("uEnvIntensity");
@@ -224,6 +226,7 @@ void Renderer::shutdown() {
   free_queries_.clear();
   if (shadow_) shadow_->destroy(lost_);
   shadow_.reset();
+  sun_volume_.destroy(lost_);
   sky_pass_.destroy(lost_);
   bloom_.destroy(lost_);
   ao_.destroy(lost_);
@@ -717,6 +720,11 @@ void Renderer::set_frame_uniforms(const Mat4& vp) {
   c.set_int(u_.texture, 0);
   c.set_int(u_.shadow_enabled, shadow_ ? 1 : 0);
   c.set_int(u_.shadow_map, 1);
+  c.set_int(u_.sun_volume, 2);
+  c.set_vec3(u_.volume_scale, volume_scale_);
+  gl::activeTexture(gl::TEXTURE0 + 2);
+  gl::bindTexture(gl::TEXTURE_2D, volume_scale_.z > 0 ? sun_volume_.texture() : 0);
+  gl::activeTexture(gl::TEXTURE0);
   if (shadow_) {
     c.set_mat4(u_.shadow_projection, shadow_->matrix().m);
     c.set_float(u_.shadow_bias, shadow_->options().bias);
@@ -836,15 +844,26 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     stats.shadow_resolution = static_cast<u32>(shadow_->options().resolution);
   }
 
+  const Mat4 projection = projection_matrix(camera_, aspect);
+  if (main_view) {
+    if (presented) frame_budget_.observe(start, fresh_gpu_ms);
+    else frame_budget_.pause();
+  }
+  const bool reuse_volume = volume_scale_.z > 0 && stats.shadow_reused;
+  volume_scale_ = {};
+  if (main_view && !camera_.orthographic && !camera_.has_projection && shadow_ &&
+      frame_budget_.reflections() && lighting_.fog_height_falloff > 0 && lighting_.fog_density > 0 &&
+      lighting_.fog_sun_scatter > 0 && length(lighting_.sun_color) > 0) {
+    const f32 range = min_of(camera_.far, shadow_distance_ > 0 ? shadow_distance_ : 2 * shadow_->extent());
+    if (sun_volume_.update(width_, height_, view, projection, camera_.eye, *shadow_, range,
+                           lighting_.fog_density, lighting_.fog_height_falloff, reuse_volume))
+      volume_scale_ = {1.0f / width_, 1.0f / height_, 1.0f / range};
+  }
   if (params.framebuffer) gl::bindFramebuffer(gl::FRAMEBUFFER, params.framebuffer);  // a render target (the shadow pass left 0 bound)
   if (params.has_viewport) { gl::enable(gl::SCISSOR_TEST); gl::scissor(rect.x, rect.y, rect.width, rect.height); }
   else gl::disable(gl::SCISSOR_TEST);
   const bool record_ao = !camera_.orthographic && ao_.options().enabled && ao_.options().radius > 0 && width_ >= 4 && height_ >= 4;
   const bool post = main_view && bloom_.begin_scene(width_, height_, start, params.page_hidden, record_ao);
-  if (main_view) {
-    if (presented) frame_budget_.observe(start, fresh_gpu_ms);
-    else frame_budget_.pause();
-  }
   gl::viewport(rect.x, rect.y, rect.width, rect.height);
   gl::clearColor(params.clear_color.x, params.clear_color.y, params.clear_color.z, params.clear_color.w);
   gl::clearDepth(1);
@@ -870,7 +889,6 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   // pixel (third scene target); GTAO runs on the finished scene depth; the composite darkens that share.
   const bool want_ao = post && record_ao;
   bool ao = false;
-  const Mat4 projection = projection_matrix(camera_, aspect);
 
   gl::enable(gl::DEPTH_TEST);
   gl::depthFunc(gl::LEQUAL);
@@ -926,7 +944,9 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     atmosphere.sun_scatter = lighting_.fog_density > 0 ? clamp(lighting_.fog_sun_scatter, 0.0f, 1.0f) : 0.0f;
     // How fogged the far end of the view is: thin fog gives only a thin horizon haze.
     const f32 far_fog = lighting_.fog_density * min_of(camera_.far, 2000.0f);
-    atmosphere.horizon = clamp(lighting_.fog_horizon, 0.0f, 1.0f) * (1 - std::exp(-far_fog * far_fog));
+    atmosphere.horizon = clamp(lighting_.fog_horizon, 0.0f, 1.0f) *
+                         (1 - std::exp(lighting_.fog_height_falloff > 0 ? -far_fog : -far_fog * far_fog));
+    sky_pass_.height_fog_ = lighting_.fog_height_falloff > 0;
     sky_pass_.draw(camera_, aspect, sky_, lighting_.exposure, start / 1000.0, atmosphere);
   }
   active_program_->use();
@@ -959,7 +979,9 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     for (Mesh* m : viewmodel_) draw(*m);
   }
   gl::bindVertexArray(0);
-  if (want_ao && viewmodel_.empty()) ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start);
+  if (want_ao && viewmodel_.empty())
+    ao = ao_.compute_scene(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start,
+                           reflections ? bloom_.main_.hdr : 0);
   stats.ao = ao;
   if (post) {
     BloomPass::Occlusion occlusion;
@@ -972,7 +994,8 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     const f32 intensity = std::isfinite(lighting_.env_intensity) ? lighting_.env_intensity : 0.9f;
     const BloomPass::Reflection environment{projection, {view.m[8], view.m[9], view.m[10]},
       lighting_.env_zenith * intensity, lighting_.env_horizon * intensity, lighting_.env_ground * intensity};
-    bloom_.end_scene(lighting_.exposure, ao ? &occlusion : nullptr, edges, reflections ? &environment : nullptr);
+    bloom_.end_scene(lighting_.exposure, ao ? &occlusion : nullptr, edges, reflections ? &environment : nullptr,
+                     ao && ao_.gathered_ ? ao_.b_.bounce : 0);
     gl::enable(gl::DEPTH_TEST);
     gl::viewport(rect.x, rect.y, rect.width, rect.height);
     bound_texture_ = ~0u;
@@ -1021,6 +1044,7 @@ void Renderer::context_lost() {
   if (shadow_) shadow_->destroy(true);
   shadow_.reset();
   shadow_key_valid_ = false;
+  sun_volume_.destroy(true);
   sky_pass_.destroy(true);
   bloom_.destroy(true);
   ao_.destroy(true);
@@ -1035,6 +1059,7 @@ bool Renderer::context_restored() {
   if (!init_gpu()) {
     if (shadow_) shadow_->destroy(false);
     shadow_.reset();
+    sun_volume_.destroy(false);
     sky_pass_.destroy(false);
     bloom_.destroy(false);
     ao_.destroy(false);

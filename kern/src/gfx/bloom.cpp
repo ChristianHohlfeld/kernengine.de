@@ -51,9 +51,9 @@ constexpr const char* kCopy = "uniform sampler2D tSrc;\nvoid main() { o = vec4(t
 
 constexpr const char* kCombine = R"GLSL(
 uniform sampler2D tScene, tHdr, tB1, tB2, tAoShare;
-uniform sampler2D tAo, tDepth;
+uniform sampler2D tAo, tDepth, tBounce;
 uniform float uS1, uS2;
-uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace
+uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace, 8: diffuse bounce
 uniform vec2 uAoScale;  // AO size / scene size
 uniform vec3 uWorldUp;
 uniform vec4 uProj;     // P[0][0], P[1][1], P[2][2], P[3][2]
@@ -63,8 +63,17 @@ vec3 present(vec3 hdr) {
   return linearToSrgb(clamp(rgb, 0.0, 1.0));
 }
 // GTAO visibility at a scene pixel: depth-aware bilinear upsample (texels of another surface get no weight).
-float aoVisibility(ivec2 px) {
-  if (uAoScale.x == 1.0) return texelFetch(tAo, px, 0).r;
+vec3 bounceAt(ivec2 p) {
+  if ((uEffects & 8) == 0) return vec3(0.0);
+  vec3 encoded = texelFetch(tBounce, p, 0).rgb;
+  return 4.0 * encoded * encoded;
+}
+float aoVisibility(ivec2 px, out vec3 incoming) {
+  if (uAoScale.x == 1.0) {
+    incoming = bounceAt(px);
+    return texelFetch(tAo, px, 0).r;
+  }
+  incoming = vec3(0.0);
   float w = uProj.w / ((texelFetch(tDepth, px, 0).r * 2.0 - 1.0) + uProj.z);
   // At half resolution AO texel i represents scene texel 2*i, even for odd sizes.
   ivec2 b = px / 2, last = textureSize(tAo, 0) - 1;
@@ -72,11 +81,14 @@ float aoVisibility(ivec2 px) {
   float tolerance = w * 0.03 + 0.03, sum = 0.0, weights = 0.0;
   for (int j = 0; j < 2; ++j)
     for (int i = 0; i < 2; ++i) {
-      vec2 s = texelFetch(tAo, clamp(b + ivec2(i, j), ivec2(0), last), 0).rg;
+      ivec2 tap = clamp(b + ivec2(i, j), ivec2(0), last);
+      vec2 s = texelFetch(tAo, tap, 0).rg;
       float wt = ((i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) + 1e-3) * max(0.0, 1.0 - abs(s.g - w) / tolerance);
+      incoming += bounceAt(tap) * wt;
       sum += s.r * wt;
       weights += wt;
     }
+  incoming /= max(weights, 1e-5);
   return weights > 1e-5 ? sum / weights : 1.0;
 }
 // Multi-bounce fit of GTAO (Jimenez et al. 2016): bright albedo regains light bounced between occluders.
@@ -186,20 +198,27 @@ void main() {
   if ((uEffects & 1) != 0) share = texelFetch(tAoShare, px, 0);
   bool occluded = max(share.r, max(share.g, share.b)) > 0.002;
   bool trace = (uEffects & 4) != 0 && sampleColor.a == 1.0;
-  if (!glow && !occluded && !trace) { o = vec4(scene, 1.0); return; }
+  bool receive = (uEffects & 8) != 0 && share.a > 0.0 && sampleColor.a == 1.0;
+  if (!glow && !occluded && !trace && !receive) { o = vec4(scene, 1.0); return; }
   vec4 hdr = texelFetch(tHdr, px, 0);
   vec3 h = max(hdr.rgb, 0.0), h2 = h;
   vec4 reflected = vec4(0.0);
   if (trace && hdr.a < 1.0 && hdr.a > 0.0 && texelFetch(tDepth, px, 0).r < 1.0)
     reflected = traceReflection(floor(hdr.a * 1024.0 + 0.5));
-  if (!glow && !occluded && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
+  if (!glow && !occluded && !receive && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
   // Apply visibility once to the indirect light including the replacement.
   vec3 change = reflected.a * reflected.rgb;
-  if (occluded) {
-    vec3 visibility = aoMultiBounce(aoVisibility(px), vec3(share.a));
+  if (occluded || receive) {
+    vec3 incoming;
+    float v = aoVisibility(px, incoming);
+    // The gathered term replaces the local albedo fit on diffuse receivers.
+    // Only the blocked solid angle is populated. The source is HDR before AO.
+    vec3 visibility = receive ? vec3(v) : aoMultiBounce(v, vec3(share.a));
+    if (receive) h2 += incoming * share.a;
     h2 -= (h * share.rgb + change) * (1.0 - visibility);
   }
   h2 = max(h2 + change, 0.0);
+  if (!glow && h2 == h) { o = vec4(scene, 1.0); return; }
   o = vec4(clamp(scene + present(h2 + b) - present(h), 0.0, 1.0), 1.0);
 }
 )GLSL";
@@ -270,6 +289,7 @@ bool BloomPass::init_programs() {
   c_effects_ = combine_.location("uEffects");
   c_ao_share_ = combine_.location("tAoShare");
   c_ao_ = combine_.location("tAo");
+  c_bounce_ = combine_.location("tBounce");
   c_depth_ = combine_.location("tDepth");
   c_ao_scale_ = combine_.location("uAoScale");
   c_proj_ = combine_.location("uProj");
@@ -410,7 +430,7 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   end_scene(exposure, occlusion, false, nullptr);
 }
 
-void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection) {
+void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce) {
   gl::disable(gl::DEPTH_TEST);
   gl::disable(gl::BLEND);
   gl::disable(gl::CULL_FACE);
@@ -447,7 +467,9 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   gl::uniform1i(c_ao_share_, 4);
   gl::uniform1i(c_ao_, 5);
   gl::uniform1i(c_depth_, 6);
-  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0));
+  bind_unit(7, bounce ? bounce : main_.texture);
+  gl::uniform1i(c_bounce_, 7);
+  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0) | (bounce ? 8 : 0));
   if (!occlusion) {
     bind_unit(4, main_.texture);
     bind_unit(5, main_.texture);
@@ -471,7 +493,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   }
   draw(combine_, nullptr);
   // Unbind: a sampler left on a render target would be a feedback loop next frame.
-  for (i32 i = 6; i >= 0; --i) bind_unit(static_cast<u32>(i), 0);
+  for (i32 i = 7; i >= 0; --i) bind_unit(static_cast<u32>(i), 0);
   gl::bindVertexArray(0);
   gl::depthMask(1);
 }

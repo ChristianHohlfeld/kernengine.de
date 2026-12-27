@@ -2,6 +2,7 @@
 
 #include "kern/gfx/shader.h"
 #include "environment.h"
+#include "atmosphere.h"
 
 namespace kern {
 
@@ -26,9 +27,11 @@ vec3 acesFilmic(vec3 c) {
 // Colour grade on tone-mapped rgb: saturation, soft S-curve, warm highlights / cool shadows.
 vec3 gradeColor(vec3 rgb) {
   float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
-  rgb = mix(vec3(luma), rgb, 1.14);
-  rgb = mix(rgb, rgb * rgb * (3.0 - 2.0 * rgb), 0.22);
-  rgb += vec3(0.016, 0.006, -0.014) * smoothstep(0.35, 1.0, luma) + vec3(-0.006, 0.0, 0.012) * (1.0 - smoothstep(0.0, 0.3, luma));
+  rgb = mix(vec3(luma), rgb, 1.045);
+  rgb = mix(rgb, rgb * rgb * (3.0 - 2.0 * rgb), 0.14);
+  // Multiplicative split toning keeps black at zero and avoids a
+  // constant blue pedestal on unilluminated or occluded materials.
+  rgb *= mix(vec3(0.97, 1.0, 1.045), vec3(1.015, 1.0, 0.98), smoothstep(0.0, 0.55, luma));
   return rgb;
 }
 )GLSL";
@@ -104,7 +107,8 @@ uniform vec3 uSunDirection, uSunColor, uSkyColor, uGroundColor, uEye, uFogColor;
 uniform vec3 uEmissive;
 uniform float uFogDensity, uExposure, uAlphaCutoff, uEnvIntensity, uSunShadowBias;
 uniform float uFogHeightFalloff, uFogSunScatter;
-uniform sampler2D uTexture;
+uniform sampler2D uTexture, uSunVolume;
+uniform vec3 uVolumeScale;
 uniform int uAoOut;  // bit 0: indirect light for AO, bit 1: specular record
 uniform sampler2DShadow uSunShadowMap;
 uniform mat4 uSunShadowProjection;
@@ -223,7 +227,7 @@ constexpr const char* kFragmentBase = R"GLSL(
 
 constexpr const char* kFragmentLighting = R"GLSL(
   vec3 indirect = vec3(0.0), rgb = base;
-  float reflection = 0.0, lobe = 0.0;
+  float reflection = 0.0, lobe = 0.0, diffuseResponse = 0.0;
   if (uUnlit != 1) {
     vec3 V = kernUnit(uEye - vWorld);
     float nv = clamp(dot(n, V), 0.0, 1.0);
@@ -243,6 +247,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
     // Mix the two complete lobes. Applying metallic Fresnel to the
     // dielectric diffuse a second time darkens partially metallic surfaces.
     vec4 splitF = kernEnvironmentBRDF(conductor, metal, rough, nv);
+    diffuseResponse = dot(diffuse, vec3(0.2126, 0.7152, 0.0722)) * (1.0 - splitF.a);
     indirect = (1.0 - splitF.a) * diffuse * (hemis * kInvPi + irradiance * uEnvIntensity)
              + specEnv * splitF.rgb * uEnvIntensity;
     rgb = indirect;
@@ -251,7 +256,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
       reflection = dot(splitF.rgb, vec3(0.2126, 0.7152, 0.0722)) * (1.0 - smoothstep(0.24, 0.57, rough));
       // Depth-derived screen normals are unreliable on small curved features.
       // Fade to the prefiltered environment before a trace becomes unstable.
-      reflection *= 1.0 - smoothstep(0.000002, 0.00004, normalVariance);
+      reflection *= 1.0 - smoothstep(0.00012, 0.0016, normalVariance);
       lobe = rough / 0.57;
     }
 #endif
@@ -313,33 +318,54 @@ constexpr const char* kFragmentLighting = R"GLSL(
     fr = fr * fr * fr;
     vec3 skyRefl = skyReflection(reflect(-V, n), 0.6) * uEnvIntensity;
     float g = surfaceGlass * (0.45 + 0.4 * fr);
-    vec3 glassAdd = surfaceGlass * mix(vec3(0.05, 0.07, 0.09), vec3(0.32, 0.4, 0.5), fr);
-    rgb = mix(rgb, skyRefl, g) + glassAdd;
-    indirect = mix(indirect, skyRefl, g) + glassAdd;
+    rgb = mix(rgb, skyRefl, g);
+    indirect = mix(indirect, skyRefl, g);
+    diffuseResponse *= 1.0 - g;
   }
   rgb += emissive;
+  // Optical depth along the actual ray. A height medium uses Beer-Lambert
+  // attenuation in linear HDR, before the shoulder and before bloom.
+  vec3 toFrag = vWorld - uEye;
+  float fogDist = length(toFrag);
+  float optical = uFogDensity * fogDist;
+  float fog;
+  if (uFogHeightFalloff > 0.0 && uFogDensity > 0.0) {
+    float k = uFogHeightFalloff, z0 = max(uEye.z, 0.0), z1 = max(vWorld.z, 0.0);
+    float dz = k * (z1 - z0);
+    optical *= abs(dz) > 1e-4 ? (exp(-k * z0) - exp(-k * z1)) / dz : exp(-k * z0);
+    fog = 1.0 - exp(-optical);
+    float mu = clamp(dot(toFrag, sun) / max(fogDist, 1e-4), -1.0, 1.0);
+    float sunPath = 1.0;
+    if (uVolumeScale.z > 0.0) {
+      float depth = uVolumeScale.z / gl_FragCoord.w;
+      float slice = sqrt(min(depth, 1.0)) * 12.0;
+      float tile = min(3.0, floor(slice / 3.0));
+      vec2 uv = gl_FragCoord.xy * uVolumeScale.xy;
+      vec2 border = vec2(2.0, 0.5) / vec2(textureSize(uSunVolume, 0));
+      uv = clamp(uv, border, 1.0 - border);
+      vec4 blocked = textureLod(uSunVolume, vec2((tile + uv.x) * 0.25, uv.y), 0.0);
+      vec4 f = max(vec4(0.0), 1.0 - abs(vec4(slice - tile * 3.0) - vec4(0, 1, 2, 3)));
+      // Past the fitted volume the remaining segment is unshadowed.
+      float covered = depth > 1.0 ? (1.0 - exp(-optical / depth)) / max(fog, 1e-6) : 1.0;
+      sunPath -= dot(blocked, f) * covered;
+    }
+    vec3 air = airRadiance(uFogColor, uSunColor, uFogSunScatter, mu, sunPath);
+    rgb = mix(rgb, air, fog);
+  } else {
+    fog = 1.0 - exp(-optical * optical);
+  }
   outHdr = vec4(clamp(rgb, 0.0, 65504.0), alpha);
   rgb = acesFilmic(rgb);
   if (uGrade == 1) rgb = gradeColor(rgb);
   rgb = linearToSrgb(clamp(rgb, 0.0, 1.0));
-  // FogExp2 after the colour-space conversion, as three.js applies it.
-  vec3 toFrag = vWorld - uEye;
-  float fogDist = length(toFrag);
-  float fogOptical = uFogDensity * fogDist;
-  if (uFogHeightFalloff > 0.0) {
-    // Mean of exp(-k z) along the view ray: dense near the ground, clear above the roofs.
-    float k = uFogHeightFalloff, z0 = max(uEye.z, 0.0), z1 = max(vWorld.z, 0.0), dz = z1 - z0;
-    fogOptical *= abs(k * dz) > 1e-4 ? (exp(-k * z0) - exp(-k * z1)) / (k * dz) : exp(-k * z0);
+  if (uFogHeightFalloff <= 0.0 && fog > 0.0) {
+    vec3 fogColor = uFogColor;
+    if (uFogSunScatter > 0.0 && fogDist > 1e-4) {
+      float mu = max(dot(toFrag / fogDist, sun), 0.0);
+      fogColor = mix(fogColor, linearToSrgb(acesFilmic(uSunColor * 0.45)), uFogSunScatter * pow(mu, 8.0));
+    }
+    rgb = mix(rgb, fogColor, fog);
   }
-  float fog = 1.0 - exp(-fogOptical * fogOptical);
-  vec3 fogColor = uFogColor;
-  if (uFogSunScatter > 0.0 && fogDist > 1e-4) {
-    // In-scattering: the haze glows in the sun's colour around the sun.
-    float mu = max(dot(toFrag / fogDist, sun), 0.0);
-    vec3 sunHaze = linearToSrgb(acesFilmic(uSunColor * 0.45));
-    fogColor = mix(fogColor, sunHaze, uFogSunScatter * pow(mu, 8.0));
-  }
-  rgb = mix(rgb, fogColor, clamp(fog, 0.0, 1.0));
   outColor = vec4(clamp(rgb, 0.0, 1.0), alpha);
   // The opaque HDR target is internal. Ten fractional bits round-trip
   // exactly in RGBA16F. 1.0 is reserved for the sky and non-reflectors.
@@ -352,7 +378,7 @@ constexpr const char* kFragmentLighting = R"GLSL(
 #endif
   if ((uAoOut & 1) != 0) {
     vec3 total = max(outHdr.rgb, vec3(1e-4));
-    outAo = vec4(clamp(indirect / total, 0.0, 1.0) * (1.0 - clamp(fog, 0.0, 1.0)), dot(base, vec3(0.2126, 0.7152, 0.0722)));
+    outAo = vec4(clamp((1.0 - fog) * indirect / total, 0.0, 1.0), diffuseResponse * (1.0 - fog));
   } else {
     outAo = vec4(0.0, 0.0, 0.0, alpha);  // not in the AO depth (transparent, first person): unoccluded
   }
@@ -386,6 +412,7 @@ ShaderSource build_standard_shader(Span<ShaderExtension* const> extensions) {
   s.fragment += kFragmentHead;
   s.fragment += kGlslToneMap;
   s.fragment += detail::kEnvironment;
+  s.fragment += detail::kAtmosphere;
   s.fragment += kFragmentFunctions;
   s.fragment += kFragmentShadow;
   append_hook(s.fragment, extensions, &ShaderExtension::fragment_declarations);

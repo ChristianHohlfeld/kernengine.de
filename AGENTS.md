@@ -330,7 +330,25 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    in `kern/tests/interlock`. Der echte Roboter bleibt aus. Zeitverhalten, mechanische Grenzen,
    Abschaltung und Wiederanlauf müssen am gesicherten Prüfstand nachgewiesen werden.
 
-## Renderer im Studio und im Spiel (26.12.2026)
+## Renderer im Studio und im Spiel (27.12.2026)
+
+- Bei Höhennebel verwenden Himmel und Oberflächen dieselbe Streufunktion im linearen HDR-Licht.
+  Die Sonnenkarte liefert die Sichtbarkeit im Raum. Der Durchlauf in `gfx/volume.cpp` integriert
+  die Beiträge in zwölf Tiefenabschnitten mit je vier Abtastungen. Vier Kacheln einer RGBA8-Textur
+  enthalten überlappende Stützstellen. Eine Abfrage genügt je Fragment. Das Raster umfasst höchstens
+  192 × 108 Strahlen. Bei gleicher Sicht, Projektion, Dichte und wiederverwendeter Schattenkarte
+  bleibt die Textur gültig. Für Nebenansichten, Orthografie und eigene Projektionen entfällt der
+  Durchlauf. Ohne Höhennebel gilt weiterhin FogExp2.
+- Für diffuses Licht wertet GTAO pro Schnittrichtung die HDR-Farben der beiden Horizontpunkte
+  gewichtet nach ihrem verdeckten Raumwinkel aus. Sichtbarkeit und Licht nutzen dieselben
+  Tiefenproben und Filtergewichte. Zwei zusätzliche RGBA8-Texturen in AO-Auflösung entstehen
+  erst bei Bedarf. Grenzen sind der Bildrand, verdeckte Flächen, der AO-Radius und die Näherung
+  des diffusen Rückstrahlvermögens durch die Helligkeit. Kein rekursiver Lichttransport.
+  Ohne AO, auf Stufe low und bei einer separaten Waffenkamera entfällt dieser Beitrag.
+- Zwei WebGL2-Tests ohne Stadt laufen in der Studio-CI. `sun_volume.mjs` verschiebt ein Dach
+  über einem schwarzen Empfänger und prüft das Licht in der Luft, Wiederverwendung und Abschalten.
+  `diffuse_bounce.mjs` vertauscht rote und blaue Lichtquellen an einer matten Fläche und prüft
+  Reichweite, Metall, Qualitätswechsel und verschiedene Auflösungen. Aufruf wie bei `reflections.mjs` unten.
 
 - Ab sechs Punktlichtern pro Draw begrenzen je 16 Abschnitte entlang X, Y und Z die Lichtschleife
   pro Pixel. Die exakte Entfernung und die Reihenfolge der Lichtsumme bleiben erhalten. WebGL2
@@ -341,13 +359,14 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
   Median und P95 einschließlich synchronem Auslesen. Die Zeiten unter SwiftShader sagen nichts
   über die Bildrate auf dem Telefon aus.
 - Der HDR-Ausgabeschritt glättet Kanten und verfolgt Spiegelstrahlen im vorhandenen Tiefenbild.
-  Nicht sichtbare Treffer bleiben bei der Umgebungsbeleuchtung. Keine zusätzlichen Bildziele oder
-  Zeichendurchläufe. Bei knapper Bildzeit entfallen zuerst Spiegelungen, dann die Kantenglättung.
+  Nicht sichtbare Treffer bleiben bei der Umgebungsbeleuchtung. Bei knapper Bildzeit entfallen
+  zuerst die Strahlenverfolgung, der diffuse Lichtübertrag und das Sonnenvolumen, dann die Kantenglättung.
   Das Ziel sind 60 Bilder/s. Die Steuerung nutzt Bildabstände und verfügbare GPU-Zeiten der Hauptansicht.
   Nach mindestens zwei Sekunden Reserve kehren die Effekte einzeln zurück. Fenster, Beläge und
   Baumkronen verwenden den vorhandenen Geometrie- und Materialpfad der Stadt. Eine gemeinsame
-  Baumkrone hat 42 Dreiecke. Die ebenen Straßen haben längere Segmente. Unter Last bleiben
-  Fenster, Raumfarben und Fahrbahnmarkierungen erhalten. Feine Oberflächendetails entfallen.
+  Baumkrone hat 100 Dreiecke. Die ebenen Straßen haben längere Segmente. Pro Stadt liefert eine
+  mipgefilterte 512 × 512-Textur den unbemalten Fassaden Fugen, Rahmen, Glas und Raumlicht.
+  Diese Details bleiben auch bei niedriger Qualität erhalten. Bemalte Teile behalten ihre Material-UVs.
   Beide Shader-Varianten werden beim Start mit Erweiterungen kompiliert. WebGL verwendet
   beim Wechsel die Uniform-Adressen pro Programm erneut, bis es neu gelinkt wird.
 - `node kern/tests/e2e/reflections.mjs http://127.0.0.1:8771` prüft Farbumkehr und Rauheit in

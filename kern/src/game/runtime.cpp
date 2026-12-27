@@ -166,6 +166,77 @@ void shape_lines(const ShapePlan& s, std::vector<Vec3>& out) {
 // night windows
 
 namespace {
+// A small repeating material, generated once per city. All three signals
+// are linear coverage values so trilinear filtering works on distant walls.
+u32 make_facade(Renderer& renderer) {
+  constexpr int size = 512;
+  std::vector<u8> pixels(size * size * 4);
+  auto noise = [](u32 x, u32 y) {
+    u32 h = x * 0x9e3779b9u + y * 0x85ebca6bu;
+    h = (h ^ (h >> 16)) * 0x7feb352du;
+    return static_cast<f32>((h ^ (h >> 15)) & 65535u) / 65535;
+  };
+  auto byte = [](f32 v) { return static_cast<u8>(clamp(v, 0.0f, 1.0f) * 255 + 0.5f); };
+  for (int j = 0; j < size; ++j) {
+    for (int i = 0; i < size; ++i) {
+      const int x = i % 128, y = j % 128;
+      const int a = min_of(x, 127 - x);
+      const f32 room = noise(7 + i / 128, 1 + j / 128);
+      const f32 grain = noise(i, j);
+      // Stone panels, open joints, projecting lintel, drip marks and sill.
+      f32 wall = 0.65f + 0.16f * grain + 0.10f * noise(i / 3, j / 42);
+      if (x % 64 == 0 || y % 16 == 0) wall *= 0.48f;
+      if (a < 3) wall = a == 0 ? 0.12f : 0.94f;
+      if (y < 12) wall *= 0.24f + 0.06f * y;
+      if (y > 122) wall = y < 126 ? 0.28f : 1;
+      if (a > 8 && y < 22) wall *= 0.34f + 0.38f * noise(i, j / 128);
+      if (a > 8 && y >= 17 && y <= 21) wall = y == 21 ? 1 : 0.24f;
+      f32 reflection = 0, interior = 0;
+      if (a > 11 && y >= 22 && y < 118) {
+        wall = (x == 12 || y == 22) ? 0.45f : 0.028f;
+        if (a > 15 && y > 25 && y < 114 && a < 62 && (y < 90 || y > 92)) {
+          // A separate daylight reflection mask and room emission, including
+          // lowered blinds, side drapes and lights recessed into the ceiling.
+          const f32 reveal = min_of(1.0f, min_of(a - 15, 114 - y) * 0.16f);
+          const bool blind = y > 112 - static_cast<int>(room * 67);
+          const f32 curtain = a < 20 + room * 16 ? 0.22f + 0.10f * (x % 5) : 1;
+          const f32 trans = blind ? (y % 4 == 0 ? 0.32f : 0.12f) : curtain;
+          const f32 lamp = (y >= 81 && y < 85 && a > 32 && a < 57) ? 0.72f : 0;
+          const f32 furniture = y < 32 + 11 * noise(i / 12, j / 128) ? 0.08f : 1;
+          interior = reveal * trans * furniture * (0.08f + 0.0044f * (y - 26) + lamp);
+          reflection = reveal * (0.40f + 0.31f * trans + 0.20f * room + 0.08f * (x / 64));
+          wall = blind ? 0.11f : 0.014f;
+        }
+      }
+      const int k = (j * size + i) * 4;
+      pixels[k] = byte(wall);
+      pixels[k + 1] = byte(reflection);
+      pixels[k + 2] = byte(interior);
+      pixels[k + 3] = 255;
+    }
+  }
+  TextureDesc desc;
+  desc.width = desc.height = size;
+  desc.rgba = pixels.data();
+  desc.repeat = desc.mipmaps = true;
+  return renderer.create_texture(desc);
+}
+
+// Convert only the private, unpainted render batch. The exported metre
+// coordinates and the UVs of user materials are independent of this map.
+void map_facade(MeshData& mesh) {
+  for (std::size_t v = 0; v < mesh.vertex_count(); ++v) {
+    auto* wall = &mesh.extra[4 * v];
+    if (wall[0] <= 0) { wall[0] = -7; continue; }
+    const f32 width = wall[0], height = wall[1], seed = wall[2];
+    const f32 bays = max_of(1.0f, std::round(width / (2.7f + 1.4f * seed)));
+    const f32 floors = max_of(1.0f, std::round(height / wall[3]));
+    mesh.uvs[2 * v] = mesh.uvs[2 * v] * (bays / width) + std::floor(4 * seed);
+    mesh.uvs[2 * v + 1] *= floors / height;
+    wall[0] = -6;
+  }
+}
+
 constexpr ExtensionAttribute kWallAttribute[] = {{"wall", 4, "aWall"}};
 }
 
@@ -179,6 +250,7 @@ const char* NightWindows::vertex() const {
     vWall.x = max(1.0, floor(aWall.x / mix(2.7, 4.1, aWall.z) + 0.5)) / aWall.x;
     vWall.w = 1.0 / aWall.w;
   }
+  if (aWall.x == -6.0) vUV = aUV * 0.25;
   if (aWall.x == -3.0 || aWall.x == -4.0) vUV = aPosition.xy;
   if (aWall.x == -5.0) vUV = aUV * vec2(5.5, 3.1);
 )GLSL";
@@ -186,6 +258,7 @@ const char* NightWindows::vertex() const {
 const char* NightWindows::fragment_declarations() const {
   return R"GLSL(
 // Flat building records: length, height, seed, storey. Roof and trim use -1 and -2.
+// The generated material uses -6 (window grid) and -7 (solid roof and trim).
 // Streets use -3 (asphalt) and -4 (paving), followed by pitch, half extent, road half width.
 flat in vec4 vWall;
 uniform float uNight;
@@ -202,24 +275,28 @@ float cityStrip(float d, float halfWidth, float footprint) {
 }
 const char* NightWindows::fragment_surface() const {
   return R"GLSL(
-#ifdef KERN_COMPACT_SURFACE
-  // Same bays and room seeds, without the second plane and street grain.
-  if (vWall.x > 0.0 && abs(n.z) < 0.5) {
-    vec2 grid = vUV * vWall.xw, fw = fwidth(grid);
-    float fade = 1.0 - smoothstep(0.12, 0.5, max(fw.x, fw.y));
-    float ground = 1.0 - step(1.0, grid.y);
-    vec2 extent = mix(vec2(0.26 + 0.15 * vWall.z, 0.31), vec2(0.43, 0.37), ground);
-    vec2 pane = step(abs(fract(grid) - vec2(0.5, 0.53)), extent);
-    float win = pane.x * pane.y * step(vUV.y, vWall.y - 0.65) * fade;
-    base = mix(base, vec3(0.035, 0.05, 0.077), win);
-    float room = cityHash(floor(grid) + floor(vWall.z * 997.0));
-    float lit = step(0.48 - 0.28 * ground, room) * uNight;
-    vec3 tint = mix(vec3(1.0, 0.49, 0.20), vec3(0.63, 0.84, 1.0), fract(room * 11.31 + vWall.z));
-    emissive += win * (vec3(0.054, 0.078, 0.099) * (1.0 - uNight) + lit * tint * 0.72);
-    emissive += (1.0 - fade) * uNight * vec3(0.064, 0.046, 0.034);
-  }
-#else
-  if (vWall.x > 0.0 && abs(n.z) < 0.5) {
+  if (vWall.x == -6.0 || vWall.x == -7.0) {
+    vec3 albedo = vColor * uMaterial.rgb;
+    base = linearInput ? albedo : srgbToLinear(albedo);
+    if (vWall.x == -6.0) {
+      vec2 grid = vUV * 4.0;
+      vec2 pixel = fwidth(grid);
+      float seed = vWall.z;
+      float ground = 1.0 - step(1.0, grid.y);
+      float room = cityHash(floor(grid) + floor(seed * 997.0));
+      float shade = fract(room * 11.31 + seed);
+      float lit = smoothstep(0.52, 0.60, room + 0.39 * ground) * uNight;
+      float fade = 1.0 - smoothstep(0.13, 0.52, max(pixel.x, pixel.y));
+      float pane = texel.g;
+      base *= texel.r * (1.14 - 0.62 * ground);
+      base += vec3(0.014, 0.029, 0.045) * pane;
+      float sky = clamp(kernUnit(vWorld - uEye).z * 2.8 + 0.32, 0.0, 1.0);
+      surfaceRoughness = 0.86 - 0.76 * pane;
+      surfaceGlass = pane * (0.12 + 0.73 * sky) * (1.0 - 0.94 * uNight);
+      vec3 tint = mix(vec3(1.0, 0.46, 0.16), vec3(0.63, 0.80, 1.0), smoothstep(0.56, 0.94, shade));
+      emissive += texel.b * mix(vec3(0.36, 0.26, 0.18) * uNight, tint * lit * (0.38 + 2.75 * shade), fade);
+    }
+  } else if (vWall.x > 0.0 && abs(n.z) < 0.5) {
     // Fit whole bays to the face. Keep the recess in wall space as the camera moves.
     float seed = vWall.z;
     vec2 grid = vUV * vWall.xw;
@@ -298,7 +375,7 @@ const char* NightWindows::fragment_surface() const {
       float gutter = 1.0 - smoothstep(0.0, 0.27, edge);
       base *= (1.0 + grain * 0.64 - track * 0.13) * (1.0 - gutter * 0.60);
       base = mix(base, vec3(0.45, 0.45, 0.41), paint * (0.88 + 0.20 * grain));
-      surfaceRoughness = 0.69 - 0.23 * track + 0.22 * grain;
+      surfaceRoughness = 0.72 - 0.08 * track - 0.10 * uNight + 0.22 * grain;
     } else {
       vec2 slab = vUV / 0.84;
       vec2 d = abs(fract(slab) - 0.5) * 0.84;
@@ -308,7 +385,6 @@ const char* NightWindows::fragment_surface() const {
       surfaceRoughness = 0.73 + 0.15 * stone;
     }
   }
-#endif
 )GLSL";
 }
 void NightWindows::bind(const Program& p) { u_night_ = p.location("uNight"); }
@@ -527,7 +603,7 @@ std::vector<BodyPlan> plan_bodies(const Level& level) {
 struct GameWorld::CityVisual {
   u64 key = 0;
   std::vector<u32> chunk_meshes;  // one instance = the city matrix
-  u32 trunk = 0, crown = 0;
+  u32 trunk = 0, crown = 0, facade = 0;
   CityRenderGeometry geo;
   std::unordered_map<u32, std::vector<u32>> parts;
   Mat4 world;
@@ -582,6 +658,7 @@ void GameWorld::clear() {
     for (u32 m : c->chunk_meshes) r_.remove(m);
     if (c->trunk) r_.remove(c->trunk);
     if (c->crown) r_.remove(c->crown);
+    if (c->facade) r_.delete_texture(c->facade);
   }
   cities_.clear();
   mesh_owner_.clear();
@@ -750,7 +827,11 @@ void GameWorld::sync_city(const Actor& a, const Mat4& world) {
           m.extra.insert(m.extra.end(), {kind, a.city->pitch, c.geo.half, a.city->street * 0.375f});
         }
       }
+      const bool facade = windows_ && windows && batch.preset.empty() && batch.mesh.extra_size == 4;
+      if (facade && !c.facade) c.facade = make_facade(r_);
+      if (facade && c.facade) map_facade(batch.mesh);
       MeshInput in = batch.mesh.as_input(windows || street ? 0 : kMaxExtensionAttributes);
+      if (facade) in.texture = c.facade;
       in.material.roughness = batch.kind == CityPart::pavement ? 0.95f : 1;
       if (const auto* preset = material_preset(batch.preset)) in.material = material_for(preset->look, &in.texture);
       if (batch.kind == CityPart::road) {
@@ -817,6 +898,7 @@ void GameWorld::remove_visual(ActorId id) {
     for (u32 m : it->second->chunk_meshes) { mesh_owner_.erase(m); r_.remove(m); }
     if (it->second->trunk) { mesh_owner_.erase(it->second->trunk); r_.remove(it->second->trunk); }
     if (it->second->crown) { mesh_owner_.erase(it->second->crown); r_.remove(it->second->crown); }
+    if (it->second->facade) r_.delete_texture(it->second->facade);
     cities_.erase(it);
   }
 }
@@ -883,6 +965,7 @@ void GameWorld::sync(const Level& level) {
       for (u32 m : it->second->chunk_meshes) { mesh_owner_.erase(m); r_.remove(m); }
       if (it->second->trunk) { mesh_owner_.erase(it->second->trunk); r_.remove(it->second->trunk); }
       if (it->second->crown) { mesh_owner_.erase(it->second->crown); r_.remove(it->second->crown); }
+      if (it->second->facade) r_.delete_texture(it->second->facade);
       cities_.erase(it);
     }
   }
@@ -971,14 +1054,16 @@ f32 GameWorld::apply_lighting(Vec3 eye) {
   const Vec3 sun = normalize(across * (-kern::dm::cos(angle) * 0.62f) + toward * 0.38f + Vec3{0, 0, kern::dm::sin(angle)});
   const Vec3 moon = normalize(Vec3{-sun.x, -sun.y, max_of(0.35f, -sun.z)});
   const f32 night = smoothstep(0.06f, -0.16f, sun.z);
-  const f32 dusk = clamp(1 - std::fabs(sun.z) * 4, 0.0f, 1.0f) * (1 - night * 0.6f);
+  const f32 dusk = 1 - smoothstep(0.0f, 0.46f, std::fabs(sun.z));
   Lighting l = r_.lighting();
   // Daylight balance: one sky irradiance (the environment dome, no extra hemisphere light on top) with
   // a clear-sky sun : sky irradiance of about 5 : 1 on a horizontal surface, as measured outdoors
   // (sun ~100 klx, sky ~20 klx), and a ground bounce that follows from that light.
-  const Vec3 day_sun{4.6f, 4.05f, 3.46f}, dusk_sun{3.75f, 2.05f, 1.02f}, moon_light{0.16f, 0.2f, 0.32f};
-  l.sun_direction = sun.z > -0.04f ? sun : moon;
-  l.sun_color = mix3(mix3(day_sun, dusk_sun, dusk), moon_light, night);
+  const Vec3 day_sun{4.6f, 4.05f, 3.46f}, dusk_sun{4.95f, 1.68f, 0.48f}, moon_light{0.16f, 0.2f, 0.32f};
+  // Do not rotate a still-bright sun onto the opposite horizon at sunset.
+  l.sun_direction = sun.z >= 0 ? sun : moon;
+  l.sun_color = sun.z >= 0 ? mix3(day_sun, dusk_sun, dusk) * smoothstep(0.0f, 0.095f, sun.z)
+                           : moon_light * smoothstep(0.0f, 0.16f, -sun.z);
   // The hemisphere light only remains as the night fill it always was.
   l.sky_color = Vec3{0.035f, 0.05f, 0.1f} * night;
   l.ground_color = Vec3{0.012f, 0.012f, 0.02f} * night;
@@ -989,8 +1074,8 @@ f32 GameWorld::apply_lighting(Vec3 eye) {
   l.fog_sun_scatter = 0.55f * (1 - night * 0.7f);
   l.fog_horizon = 0.85f;
   l.env_intensity = 0.53f - 0.41f * night;
-  l.env_zenith = mix3({0.05f, 0.2f, 0.62f}, {0.012f, 0.022f, 0.06f}, night);
-  l.env_horizon = mix3({0.52f, 0.66f, 0.86f}, {0.05f, 0.075f, 0.13f}, night);
+  l.env_zenith = mix3({0.065f, 0.185f, 0.48f}, {0.012f, 0.022f, 0.06f}, night);
+  l.env_horizon = mix3(mix3({0.50f, 0.66f, 0.86f}, {0.52f, 0.35f, 0.30f}, dusk), {0.05f, 0.075f, 0.13f}, night);
   {
     // Ground bounce: radiance of a ground of albedo 0.25 lit by the sun and the sky (E / pi), as the
     // lower half of the environment, so shadowed walls receive what the sunlit street throws back.
