@@ -26,6 +26,12 @@ try {
         indices:new Uint16Array([0,1,2,0,2,3]),material,
       });
     };
+    // Black backing isolates display conversion from bloom of the bright sky.
+    r.upsert("background",{
+      positions:new Float32Array([-20,4,-10,20,4,-10,20,4,10,-20,4,10]),
+      normals:new Float32Array([0,-1,0,0,-1,0,0,-1,0,0,-1,0]),
+      indices:new Uint16Array([0,1,2,0,2,3]),material:{unlit:true,color:[0,0,0,1]},
+    });
     add(0,{color:[.6,.75,.9,1],roughness:.7});
     add(1,{color:[.9,.45,.2,1],roughness:.75,metalness:.8});
     add(2,{color:[.02,.08,.23,1],unlit:true,emissive:[.03,.05,.22]});
@@ -42,14 +48,14 @@ try {
     };
     const read = () => {
       lit = 0;
-      r.render();
+      const stats = r.render();
       const colors = [48,128,208].flatMap(x=>{
         const pixel = new Uint8Array(4);
         gl.readPixels(x,48,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
         return [...pixel.slice(0,3)];
       });
       if (gl.getError() || gl.isContextLost()) throw Error("Invalid WebGL frame");
-      return {colors,lit};
+      return {colors,lit,bloom:stats.bloom};
     };
     const forward = read();
     let deferred;
@@ -60,13 +66,22 @@ try {
     }
     r.setPointLights({...lights,count:0});
     const off = read();
+    // Slow frames must not be mistaken for a hidden tab. The last tier
+    // writes to the canvas from lighting, with no separate bloom composite.
+    let direct = off;
+    for (let i=0; i<24 && direct.bloom === "active"; ++i) {
+      await new Promise(resolve=>setTimeout(resolve,220));
+      direct = read();
+    }
     add(2,{alphaMode:"blend",color:[.4,.4,.4,.8]});
     const transparent = read();
     r.dispose();
-    return {forward,deferred,off,transparent};
+    return {forward,deferred,off,direct,transparent};
   }, process.argv[3] || "/generated/kern_studio.wasm");
   console.log("WebGL lighting paths", checks);
-  const {forward,deferred,off,transparent} = checks;
+  const {forward,deferred,off,direct,transparent} = checks;
+  assert(direct.lit === 1 && direct.bloom === "glow-off-slow-device", "direct display path");
+  assert(off.colors.every((v,i)=>Math.abs(v-direct.colors[i]) <= 4), "direct display changed the material");
   assert(forward.lit === 0 && deferred.lit === 1 && off.lit === 1 && transparent.lit === 0, "pass selection");
   assert(forward.colors.every((v,i)=>Math.abs(v-deferred.colors[i]) <= 4), "material or light mismatch");
   assert(deferred.colors[0] > off.colors[0]+20 && off.colors[8] > 80, "point light or unlit emitter lost");

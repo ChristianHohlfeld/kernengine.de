@@ -2,6 +2,7 @@
 
 #include "kern/gfx/shader.h"
 #include "environment.h"
+#include "occlusion.h"
 #include "atmosphere.h"
 
 namespace kern {
@@ -125,7 +126,6 @@ uniform vec3 uPointOrigin, uPointScale;
 uniform vec4 uPointRanges[16];
 #ifdef KERN_LIGHT_PASS
 layout(location=0) out vec4 outHdr;
-layout(location=1) out vec4 outAo;
 #else
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outHdr;
@@ -255,21 +255,20 @@ constexpr const char* kSurfaceRecord = R"GLSL(
 )GLSL";
 
 constexpr const char* kLightingInput = R"GLSL(
-uniform sampler2D uBase, uEmission, uNormal, uDepth;
+uniform sampler2D uBase, uEmission, uNormal;
+uniform bool uDirectDisplay;
 uniform mat4 uView;
-uniform vec4 uProjection;
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy);
   vec4 emission = texelFetch(uEmission, px, 0);
-  float d = texelFetch(uDepth, px, 0).r;
+  float d = texelFetch(tDepth, px, 0).r;
   if (d >= 1.0) {
-    outHdr = emission;
-    outAo = vec4(0.0);
+    outHdr = uDirectDisplay ? texelFetch(uBase, px, 0) : emission;
     return;
   }
-  vec2 ndc = gl_FragCoord.xy * (2.0 / vec2(textureSize(uDepth, 0))) - 1.0;
-  float depth = uProjection.w / (2.0 * d - 1.0 + uProjection.z);
-  vec3 vWorld = uEye + transpose(mat3(uView)) * (vec3(ndc / uProjection.xy, -1.0) * depth);
+  vec2 ndc = gl_FragCoord.xy * (2.0 / vec2(textureSize(tDepth, 0))) - 1.0;
+  float depth = uProj.w / (2.0 * d - 1.0 + uProj.z);
+  vec3 vWorld = uEye + transpose(mat3(uView)) * (vec3(ndc / uProj.xy, -1.0) * depth);
   vec4 albedo = texelFetch(uBase, px, 0), normal = texelFetch(uNormal, px, 0);
   vec3 base = emission.a < 0.0 ? vec3(0.0) : albedo.rgb * albedo.rgb;
   vec3 n = decodeNormal(normal.rgb);
@@ -385,6 +384,15 @@ constexpr const char* kFragmentLighting = R"GLSL(
     indirect = mix(indirect, skyRefl, g);
     diffuseResponse *= 1.0 - g;
   }
+#ifdef KERN_LIGHT_PASS
+  // GTAO is ready before the lighting pass. Apply visibility to indirect
+  // light only, without quantising its share or creating another target.
+  if ((uAoOut & 1) != 0 && !unlit) {
+    vec3 incoming;
+    float visibility = aoVisibility(px, incoming);
+    rgb -= indirect * (1.0 - aoMultiBounce(visibility, vec3(diffuseResponse)));
+  }
+#endif
   rgb += emissive;
   // Optical depth along the actual ray. A height medium uses Beer-Lambert
   // attenuation in linear HDR, before the shoulder and before bloom.
@@ -420,7 +428,13 @@ constexpr const char* kFragmentLighting = R"GLSL(
     fog = 1.0 - exp(-optical * optical);
   }
   outHdr = vec4(clamp(rgb, 0.0, 65504.0), alpha);
-#ifndef KERN_LIGHT_PASS
+#ifdef KERN_LIGHT_PASS
+  if (uDirectDisplay) {
+    vec3 display = acesFilmic(max(rgb, 0.0));
+    if (uGrade == 1) display = gradeColor(display);
+    outHdr = vec4(linearToSrgb(clamp(display, 0.0, 1.0)), 1.0);
+  }
+#else
   if ((uAoOut & 4) != 0 && gl_FragCoord.z < 1.0) {
     // An opaque HDR frame needs no intermediate display colour. Use RGB8
     // for the actual shading normal (octahedral, 12 bits per axis).
@@ -453,13 +467,13 @@ constexpr const char* kFragmentLighting = R"GLSL(
     outHdr.a = weight >= 2.0 ? (64.0 * floor(lobe * 15.0 + 0.5) + weight) / 1024.0 : 1.0;
   }
 #endif
-#endif
   if ((uAoOut & 1) != 0) {
     vec3 total = max(outHdr.rgb, vec3(1e-4));
     outAo = vec4(clamp((1.0 - fog) * indirect / total, 0.0, 1.0), diffuseResponse * (1.0 - fog));
   } else {
     outAo = vec4(0.0, 0.0, 0.0, alpha);  // not in the AO depth (transparent, first person): unoccluded
   }
+#endif
 }
 )GLSL";
 
@@ -522,6 +536,7 @@ void main() {
   s.fragment += kAtmosphere;
   s.fragment += kFragmentFunctions;
   s.fragment += kFragmentShadow;
+  s.fragment += kOcclusion;
   s.fragment += kLightingInput;
   s.fragment += kFragmentLighting;
   return s;

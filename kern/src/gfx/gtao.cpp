@@ -309,11 +309,13 @@ bool AmbientOcclusionPass::compute_scene(u32 depth, i32 width, i32 height, const
   // Conservative hysteresis: shed a step after 3.5 s of overload. Restore
   // one after 10 s of sustained headroom, never beyond the selected profile.
   const f64 dt = now - last_frame_at_;
-  if (!options_.adaptive || last_frame_at_ <= 0 || dt <= 0 || dt >= 200) {
+  if (!options_.adaptive || last_frame_at_ <= 0 || dt <= 0 || dt > 1000) {
     frame_avg_ = 16;
     slow_since_ = 0;
   } else {
-    frame_avg_ += (dt - frame_avg_) * 0.05;
+    // A very slow sequence still counts. Limit the effect of a single
+    // stall, and use the same pause boundary as the frame controller.
+    frame_avg_ += (min_of(dt, 100.0) - frame_avg_) * 0.05;
     const bool lower = frame_avg_ > kSlowFrameMs && (quality_ != AoQuality::low || !half_);
     const bool raise = frame_avg_ < 18 && (quality_ != options_.quality || half_ != options_.half_resolution);
     // Sign records which direction we are timing. A switch starts a new window.

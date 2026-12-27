@@ -361,9 +361,13 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
 - Bei anhaltender Last und mehreren opaken Meshes nutzt die perspektivische Hauptansicht mit
   AO ihre drei vorhandenen Farbziele für Grundfarbe und Metallanteil, Emission und Rauheit,
   Normale und Glasanteil. Ein Vollbilddurchlauf berechnet die Beleuchtung aus diesen Daten
-  und der Tiefe. Er nutzt dieselben GLSL-Funktionen wie der Forward-Pfad. Zwei zusätzliche
-  Ziele (RGBA16F und RGBA8, 12 Byte pro Pixel) entstehen erst beim ersten Einsatz. Ohne passende
-  Ziele, bei Transparenz, eigener Projektion oder deaktiviertem AO bleibt der Forward-Pfad aktiv.
+  und der Tiefe. Er nutzt dieselben GLSL-Funktionen wie der Forward-Pfad und wendet GTAO direkt
+  auf indirektes Licht an. Für Bloom entsteht bei Bedarf ein RGBA16F-Ziel (8 Byte pro Pixel).
+  Bei abgeschaltetem Bloom schreibt der Lichtdurchlauf direkt auf die Ausgabe. Bei Transparenz, eigener
+  Projektion, deaktiviertem AO oder fehlendem Ziel bleibt der Forward-Pfad aktiv.
+- Die Lastregler für Bloom und GTAO zählen auch anhaltende Bildzeiten ab 200 ms. Verborgene
+  Seiten und Pausen über einer Sekunde setzen die Messung zurück. Der native Test
+  `renderer_adaptive_post` prüft 250 und 1250 ms, der WebGL-Test den direkten Ausgabepfad.
 
 - Ab sechs Punktlichtern pro Draw begrenzen je 16 Abschnitte entlang X, Y und Z die Lichtschleife
   pro Pixel. Die exakte Entfernung und die Reihenfolge der Lichtsumme bleiben erhalten. WebGL2

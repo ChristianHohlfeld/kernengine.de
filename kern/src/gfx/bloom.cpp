@@ -3,6 +3,7 @@
 #include "kern/gfx/passes.h"
 #include "kern/gfx/shader.h"
 #include "environment.h"
+#include "occlusion.h"
 
 namespace kern {
 
@@ -51,51 +52,18 @@ constexpr const char* kCopy = "uniform sampler2D tSrc;\nvoid main() { o = vec4(t
 
 constexpr const char* kCombine = R"GLSL(
 uniform sampler2D tScene, tHdr, tB1, tB2, tAoShare;
-uniform sampler2D tAo, tDepth, tBounce;
+uniform sampler2D tBounce;
 uniform float uS1, uS2;
 uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace, 8: diffuse bounce, 16: resolve HDR
-uniform vec2 uAoScale;  // AO size / scene size
 uniform mat4 uView;
-uniform vec4 uProj;     // P[0][0], P[1][1], P[2][2], P[3][2]
 vec3 present(vec3 hdr) {
   vec3 rgb = acesFilmic(hdr);
   if (uGrade == 1) rgb = gradeColor(rgb);
   return linearToSrgb(clamp(rgb, 0.0, 1.0));
 }
-// GTAO visibility at a scene pixel: depth-aware bilinear upsample (texels of another surface get no weight).
-vec3 bounceAt(ivec2 p) {
-  if ((uEffects & 8) == 0) return vec3(0.0);
-  vec3 encoded = texelFetch(tBounce, p, 0).rgb;
-  return 4.0 * encoded * encoded;
-}
-float aoVisibility(ivec2 px, out vec3 incoming) {
-  if (uAoScale.x == 1.0) {
-    incoming = bounceAt(px);
-    return texelFetch(tAo, px, 0).r;
-  }
-  incoming = vec3(0.0);
-  float w = uProj.w / ((texelFetch(tDepth, px, 0).r * 2.0 - 1.0) + uProj.z);
-  // At half resolution AO texel i represents scene texel 2*i, even for odd sizes.
-  ivec2 b = px / 2, last = textureSize(tAo, 0) - 1;
-  vec2 f = vec2(px & ivec2(1)) * 0.5;
-  float tolerance = w * 0.03 + 0.03, sum = 0.0, weights = 0.0;
-  for (int j = 0; j < 2; ++j)
-    for (int i = 0; i < 2; ++i) {
-      ivec2 tap = clamp(b + ivec2(i, j), ivec2(0), last);
-      vec2 s = texelFetch(tAo, tap, 0).rg;
-      float wt = ((i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) + 1e-3) * max(0.0, 1.0 - abs(s.g - w) / tolerance);
-      incoming += bounceAt(tap) * wt;
-      sum += s.r * wt;
-      weights += wt;
-    }
-  incoming /= max(weights, 1e-5);
-  return weights > 1e-5 ? sum / weights : 1.0;
-}
-// Multi-bounce fit of GTAO (Jimenez et al. 2016): bright albedo regains light bounced between occluders.
-vec3 aoMultiBounce(float v, vec3 albedo) {
-  vec3 a = 2.0404 * albedo - 0.3324, b = -4.7951 * albedo + 0.6417, c = 2.7552 * albedo + 0.6903;
-  return max(vec3(v), ((v * a + b) * v + c) * v);
-}
+)GLSL";
+
+constexpr const char* kResolve = R"GLSL(
 // Screen-space specular transport in the existing composite. Reconstruct the
 // normal from nearest-depth neighbours; at a silhouette the other side of a
 // depth jump must not define the reflecting plane.
@@ -282,6 +250,8 @@ bool BloomPass::init_programs() {
   combine += kGlslToneMap;
   combine += detail::kEnvironment;
   combine += kCombine;
+  combine += detail::kOcclusion;
+  combine += kResolve;
   if (!bright_.build(kFullscreenVertex, std::string(kHead) + kBright, "bloom bright") ||
       !blur_.build(kFullscreenVertex, std::string(kHead) + kBlur, "bloom blur") ||
       !copy_.build(kFullscreenVertex, std::string(kHead) + kCopy, "bloom copy") ||
@@ -329,22 +299,17 @@ BloomPass::Target BloomPass::make_target(i32 w, i32 h, bool hdr) {
   return t;
 }
 
-// Allocate the light buffer only for a deferred frame. Neither attachment
-// aliases a sampled surface. Failure keeps the forward path available.
+// With bloom disabled the lighting pass writes straight to the display.
+// Otherwise it needs a single HDR target, allocated on first use.
 bool BloomPass::prepare_lighting() {
+  if (!glow_on_) return true;
   if (!lighting_supported_) return false;
   if (lit_.framebuffer) return true;
   lit_ = make_target(w_, h_, true);
-  lit_.ao = make_texture(w_, h_, false);
-  gl::bindFramebuffer(gl::FRAMEBUFFER, lit_.framebuffer);
-  gl::framebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, lit_.ao, 0);
-  const u32 buffers[] = {gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1};
-  gl::drawBuffers(buffers, 2);
-  lighting_supported_ = lit_.texture && lit_.ao && lit_.framebuffer &&
+  lighting_supported_ = lit_.texture && lit_.framebuffer &&
                         gl::checkFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
   if (!lighting_supported_) {
     if (lit_.texture) gl::deleteTexture(lit_.texture);
-    if (lit_.ao) gl::deleteTexture(lit_.ao);
     if (lit_.framebuffer) gl::deleteFramebuffer(lit_.framebuffer);
     lit_ = Target{};
   }
@@ -365,7 +330,8 @@ void BloomPass::free_targets() {
 }
 
 bool BloomPass::resize(i32 w, i32 h, bool record_ao) {
-  if (w == w_ && h == h_ && main_.framebuffer && (main_.ao != 0) == record_ao && (a1_.texture != 0) == glow_on_) return true;
+  // Keep the existing depth and material targets on a temporary downgrade.
+  if (w == w_ && h == h_ && main_.framebuffer && (main_.ao != 0) == record_ao && (!glow_on_ || a1_.texture)) return true;
   free_targets();
   main_ = make_target(w, h, false);
   main_.hdr = make_texture(w, h, true);
@@ -424,11 +390,13 @@ bool BloomPass::begin(i32 width, i32 height, f64 now, bool page_hidden) {
 bool BloomPass::begin_scene(i32 width, i32 height, f64 now, bool hidden, bool record_ao) {
   if (!options_.enabled || !supported_) return false;
   const f64 dt = now - last_frame_at_;
-  if (hidden || last_frame_at_ <= 0 || dt <= 0 || dt >= 200) {
+  if (hidden || last_frame_at_ <= 0 || dt <= 0 || dt > 1000) {
     slow_since_ = 0;
     frame_avg_ = 16;
   } else {
-    frame_avg_ += (dt - frame_avg_) * 0.05;
+    // A very slow sequence still counts. Limit the effect of a single
+    // stall, and use the same pause boundary as the frame controller.
+    frame_avg_ += (min_of(dt, 100.0) - frame_avg_) * 0.05;
     const bool change = glow_on_ ? frame_avg_ > kDisableFrameMs : frame_avg_ < 18;
     if (!change || options_.forced) slow_since_ = 0;
     else if (!slow_since_) slow_since_ = now;
@@ -515,7 +483,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
     bind_unit(5, main_.texture);
     bind_unit(6, main_.depth);
   } else {
-    bind_unit(4, deferred ? lit_.ao : main_.ao);
+    bind_unit(4, main_.ao);
     bind_unit(5, occlusion->texture);
     bind_unit(6, main_.depth);
     gl::uniform2f(c_ao_scale_, occlusion->scale_x, occlusion->scale_y);

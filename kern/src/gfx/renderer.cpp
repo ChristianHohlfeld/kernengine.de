@@ -1010,15 +1010,20 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     for (Mesh* m : viewmodel_) draw(*m);
   }
   gl::bindVertexArray(0);
+  if (want_ao && viewmodel_.empty())
+    ao = ao_.compute_scene(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start,
+                           reflections ? bloom_.main_.hdr : 0);
+  const bool direct_display = deferred && !bloom_.glow_on_;
   if (deferred) {
     select_program(light_program_);
     active_program_->use();
     set_frame_uniforms(vp);
     bound = ~0u;
     bind_lights(visible);
-    cache_.set_int(u_.ao_out, 1);
+    cache_.set_int(u_.ao_out, ao ? 1 : 0);
     const auto& g = bloom_.main_;
-    gl::bindFramebuffer(gl::FRAMEBUFFER, bloom_.lit_.framebuffer);
+    gl::bindFramebuffer(gl::FRAMEBUFFER, direct_display ? 0 : bloom_.lit_.framebuffer);
+    gl::viewport(0, 0, width_, height_);
     gl::disable(gl::DEPTH_TEST);
     gl::disable(gl::CULL_FACE);
     gl::depthMask(0);
@@ -1031,18 +1036,28 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     sample("uBase", 0, g.texture);
     sample("uEmission", 2, g.hdr);
     sample("uNormal", 3, g.ao);
-    sample("uDepth", 4, g.depth);
+    sample("tDepth", 4, g.depth);
+    sample("tAo", 5, ao ? ao_.texture() : g.depth);
+    gl::uniform1i(light_program_.location("uDirectDisplay"), direct_display ? 1 : 0);
+    if (ao) gl::uniform2f(light_program_.location("uAoScale"), static_cast<f32>(ao_.width()) / width_,
+                          static_cast<f32>(ao_.height()) / height_);
     gl::activeTexture(gl::TEXTURE0);
     gl::uniformMatrix4fv(light_program_.location("uView"), view.m, 1);
-    gl::uniform4f(light_program_.location("uProjection"), projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
+    gl::uniform4f(light_program_.location("uProj"), projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
     gl::drawArrays(gl::TRIANGLES, 0, 3);
     gl::bindVertexArray(0);
+    if (direct_display) {
+      for (int i = 5; i >= 0; --i) {
+        gl::activeTexture(gl::TEXTURE0 + i);
+        gl::bindTexture(gl::TEXTURE_2D, 0);
+      }
+      gl::depthMask(1);
+      gl::enable(gl::DEPTH_TEST);
+      bound_texture_ = ~0u;
+    }
   }
-  if (want_ao && viewmodel_.empty())
-    ao = ao_.compute_scene(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start,
-                           reflections ? bloom_.main_.hdr : 0);
   stats.ao = ao;
-  if (post) {
+  if (post && !direct_display) {
     BloomPass::Occlusion occlusion;
     if (ao) {
       occlusion.texture = ao_.texture();
@@ -1053,7 +1068,7 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     const f32 intensity = std::isfinite(lighting_.env_intensity) ? lighting_.env_intensity : 0.9f;
     const BloomPass::Reflection environment{projection, view,
       lighting_.env_zenith * intensity, lighting_.env_horizon * intensity, lighting_.env_ground * intensity};
-    bloom_.end_scene(lighting_.exposure, ao ? &occlusion : nullptr, edges, reflections ? &environment : nullptr,
+    bloom_.end_scene(lighting_.exposure, ao && !deferred ? &occlusion : nullptr, edges, reflections ? &environment : nullptr,
                      ao && ao_.gathered_ ? ao_.b_.bounce : 0, resolve_hdr, deferred);
     gl::enable(gl::DEPTH_TEST);
     gl::viewport(rect.x, rect.y, rect.width, rect.height);
