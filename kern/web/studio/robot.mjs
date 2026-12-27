@@ -768,7 +768,7 @@ export class RobotPanel {
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
         field("Gait", `<select class="txt" id="rbGait"><option value="velstand">${tr("One network: walks, stands, gets up (velstand)")}</option><option value="alpha">${tr("Two networks: one walks, one gets up (alpha)")}</option></select>`) +
-        `<div class="tr-buttons"><button class="btn small" id="rbNetwork" type="button" title="A network Kern's Lehrer trained for this duck (.onnx): it takes the place it was trained for">Network from a file</button><input type="file" id="rbNetworkFile" accept=".onnx" hidden></div>` +
+        `<div class="tr-buttons"><button class="btn small" id="rbNetwork" type="button" title="A network Kern's Lehrer trained for this duck (.onnx): it takes the place it was trained for">Network from a file</button><input type="file" id="rbNetworkFile" hidden></div>` +
         field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">${tr("auto (on; with alpha only while it stands)")}</option><option value="on">${tr("on")}</option><option value="off">${tr("off")}</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +
         `<div class="tr-buttons"><button class="btn small go" id="rbWalk" type="button">Walk</button><button class="btn small" id="rbWalkStop" type="button">Stop walking</button>` +
@@ -917,6 +917,7 @@ export class RobotPanel {
     el.rbWalk.onclick = () => this.act("walk", {on: 1, twist: twist()});
     el.rbWalkStop.onclick = () => { stand(); this.act("walk", {on: 0}); };
     el.rbGait.onchange = () => this.act("gait", {gait: el.rbGait.value});
+    // (no accept=".onnx": a phone may not know the ending and greys the file out; the duck says what is no network)
     el.rbNetwork.onclick = () => el.rbNetworkFile.click();
     el.rbNetworkFile.onchange = async () => {
       const file = el.rbNetworkFile.files[0];

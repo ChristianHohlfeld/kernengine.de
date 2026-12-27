@@ -307,6 +307,7 @@ check(await until(async () => /^Stands still/.test((await card()).state), 15000)
 {
   const gait = () => page.$eval("#rbGait", e => e.value);
   check(await gait() === "velstand", "the gait nobody chose is velstand");
+  check(!(await page.getAttribute("#rbNetworkFile", "accept")), "any file can be chosen (a phone that does not know .onnx greys out nothing)");
   await page.setInputFiles("#rbNetworkFile", path.resolve("kern/policies/standup_hd1910.onnx"));
   check(await until(async () => await gait() === "alpha", 15000), "a stand-up network from a file: the duck goes on in the gait alpha");
   const said = await page.evaluate(() => window.KernStudio.robot.call("hello"));
