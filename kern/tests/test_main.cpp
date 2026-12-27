@@ -19983,16 +19983,19 @@ TEST(micro_duck_example_level_runs) {
   CHECK(f.world->start(l, game::SimMode::play));
   CHECK(f.world->walkers().size() == 1);
   Mat4 m;
-  f32 min_up = 1;
+  f32 min_up = 1, lowest_bow = 1;
   const int secs = std::getenv("KERN_DUCK_LONG") ? 240 : 20;
   for (int i = 0; i < 60 * secs; ++i) {
     f.world->step(1.0f / 60, {});
     f.world->actor_matrix(l.world.player, m);
-    min_up = min_of(min_up, m.m[10]);
+    // (picking a sock up it bows, with its heavy head to an up of 0.67 - measured 27.12.2026 -, and stands again)
+    const bool bows = f.world->walker_driving(l.world.player) == "ground_pick";
+    if (bows) lowest_bow = min_of(lowest_bow, m.m[10]); else min_up = min_of(min_up, m.m[10]);
     if (std::getenv("KERN_DUCK_PRINT") && i % 60 == 0)
       std::printf("t %d pos %.2f %.2f up %.2f %s\n", i / 60, m.translation().x, m.translation().y, m.m[10], f.world->walker_state(l.world.player).c_str());
   }
   CHECK(min_up > 0.7f);
+  CHECK(lowest_bow > 0.6f);
   CHECK(f.world->walker_state(l.world.player) != "Idle");  // autonomous
 }
 

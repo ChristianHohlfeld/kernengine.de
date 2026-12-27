@@ -1647,7 +1647,9 @@ class Daemon {
     p.stood_s = up ? p.stood_s + 0.02 : 0;
     // (driven: told so within the last second - a page that says it late now and then makes no duck that did not walk)
     if (told_to_go()) p.told_at = mono_ms();
-    p.walked_s = up && brain.driving == "walk" && mono_ms() - p.told_at < 1000 && p.travel >= kSteppingRad ? p.walked_s + 0.02 : 0;
+    // (... and in between it stands on its other network for a moment: that ends no walk, it only does not count as one)
+    if (!up || mono_ms() - p.told_at >= 1000) p.walked_s = 0;
+    else if (brain.driving == "walk" && p.travel >= kSteppingRad) p.walked_s += 0.02;
     if (p.stood_s >= 3 && !p.stood) { p.stood = true; record("stood"); }
     if (p.walked_s >= 5 && !p.walked) { p.walked = true; record("walked"); }
   }
