@@ -206,6 +206,8 @@ if "initStd" in order:
     job["initStd"] = order["initStd"]                 # the action noise it begins with (kern_lehrer --init-std)
 if "startFrom" in order:
     job["startFrom"] = order["startFrom"]             # the network it begins as (lehrer_remote.py: Pollen's alpha_stand)
+if "curriculumFrom" in order:
+    job["curriculumFrom"] = order["curriculumFrom"]   # where its curricula stand as it begins (kern_lehrer --lehrplan-ab)
 print(json.dumps({"job": job, "name": order["name"]}))
 PY
   )"; then

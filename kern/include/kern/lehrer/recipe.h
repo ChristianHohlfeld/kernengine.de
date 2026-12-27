@@ -32,6 +32,9 @@ struct Recipe {
   /// After imitation, or after a warm start from a network (its critic begins fresh), iterations in
   /// which only the critic learns (the actor waits for it).
   i32 critic_warmup = 30;
+  /// Iterations the task's curricula are ahead (kern_lehrer --lehrplan-ab): a network that has been through them learns on
+  /// where it ended, not among the easy first stages, where it forgets.
+  i32 curriculum_start = 0;
   /// The shoves' strength over the training (Pollen's kick: in once the move has formed; without
   /// push_ramp at full strength from the start, as Pollen's velocity recipe has them).
   bool push_ramp = true;

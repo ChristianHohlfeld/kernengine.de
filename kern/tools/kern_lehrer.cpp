@@ -1374,6 +1374,7 @@ int main(int argc, char** argv) {
     else if (a == "--episodes") o.episodes = std::atoi(next());
     else if (a == "--log") o.log = next();
     else if (a == "--save-every") o.save_every = std::atoi(next());
+    else if (a == "--lehrplan-ab") o.curriculum_start = std::max(0, std::atoi(next()));
     else if (a == "--init-std") o.init_std = static_cast<f32>(std::atof(next()));
     else if (a == "--lr") o.learning_rate = static_cast<f32>(std::atof(next()));
     else if (a == "--entropy") o.entropy = static_cast<f32>(std::atof(next()));
@@ -1449,7 +1450,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr,
                    "usage: kern_lehrer [--task jump|stand|velocity|standup|velstand] [--scenario file.json] [--envs N] [--threads N] [--iterations 600] [--steps 24] [--seed 1]\n"
                    "                  [--out task.onnx] [--log log.csv] [--checkpoint run.ckpt] [--resume run.ckpt] [--save-every 25]\n"
-                   "                  [--warm-start velstand|none] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
+                   "                  [--warm-start velstand|none] [--lehrplan-ab 2000] [--init-std 0.3] [--lr 1e-3] [--entropy 0.005]\n"
                    "                  [--weiter-von other.ckpt]   another training's learner goes on here, on this robot (a changed weight, battery, randomisation)\n"
                    "                  [--warmstart-von walk.ckpt|walk.onnx]   another task's learner as the start, counted from 0 (velstand begins as the walk)\n"
                    "                  [--lehrer-stand standup.onnx --lehrer-lauf walking.onnx]   the two teachers velstand imitates (fallen frames, upright frames)\n"
