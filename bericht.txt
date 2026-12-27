@@ -1,37 +1,26 @@
-Bericht von mag, 2026-12-27 02:42:29 UTC
-Checkout: 6cff6bf7537f41d96e58e89fde26feed51af3a1f
-Trainer gebaut: 0471373ba979050832359f25c787893e83f6af6f
+Bericht von mag, 2026-12-27 02:56:17 UTC
+Checkout: 1e3cc2075578aaf5ffa0ae9590d532525cb73414
+Trainer gebaut: eaa3c8c44fbb4ba16e5873a8cbb5dc487e3ea86b
 
 == Dienst (/v1/info)
-{"build": "0471373ba979050832359f25c787893e83f6af6f", "service": "95ced168168546d67c4a4e40cf6d9eb683dc7054", "program": "a92d04e67c39ad146b739b4a921487bc8111ce3e", "workers": 56, "gpuRequired": true, "balance": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": [], "envsMax": 73}
+{"build": "eaa3c8c44fbb4ba16e5873a8cbb5dc487e3ea86b", "service": "979aad7d57169fa085b4ff51fd1438368a12bf99", "program": "03e2c69b9845697d7109fe5ce1980c438623835f", "workers": 56, "gpuRequired": true, "balance": true, "head": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": ["hd1910-chris"], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
- "id": "d8e78f8d-c38c-56d9-aa3b-42cbee087f21",
- "state": "stopped",
- "message": "Stopped; latest network and checkpoint kept",
- "stats": {
-  "iteration": 3526,
-  "steps": 345942912,
-  "episodes": 102,
-  "meanReturn": 28.694433212280273,
-  "meanLength": 1000,
-  "meanStd": 0.31113240122795105,
-  "collectSeconds": 11.843522171,
-  "learnSeconds": 6.411175992,
-  "sps": 5374.616393212176,
-  "snapshot": true
- },
- "networkIteration": 3526,
+ "id": "ae27c2f9-a88d-5439-9e94-be3dc9cd6336",
+ "state": "waiting",
+ "message": "Waiting for MAG's GPU lease",
+ "stats": null,
+ "networkIteration": 0,
  "workers": 56,
- "gpus": 2,
- "total": 6000,
+ "gpus": 0,
+ "total": 10000,
  "envs": 73,
- "taskKind": "velstand",
- "build": "3221960f4401b5ffab96b10322dfc4946b65e7a8",
+ "taskKind": "velocity",
+ "build": "eaa3c8c44fbb4ba16e5873a8cbb5dc487e3ea86b",
  "interrupted": false,
- "created": 1797588405.0318406
+ "created": 1798340177.2570975
 }
-{"task": "velstand", "iterations": 6000, "envs": 73, "seed": 1, "initStd": 0.2, "servo": "hd1910", "endAfterPasses": 3, "endNotBefore": 1400, "robotMass": 0.82, "goOnFrom": "56b2f8ad-68d8-5b42-ba82-728defd6e778"}
+{"task": "velocity", "iterations": 10000, "envs": 73, "seed": 1, "initStd": 0.2, "servo": "hd1910-chris", "endAfterPasses": 3, "endNotBefore": 1500, "startFrom": "velocity_hd1910"}
 
 == GPUs
 =================================== Temperature ====================================
@@ -50,7 +39,7 @@ GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[2]		: Temperature (Sensor edge) (C): 27.0
-GPU[2]		: Temperature (Sensor junction) (C): 27.0
+GPU[2]		: Temperature (Sensor junction) (C): 28.0
 GPU[2]		: Temperature (Sensor memory) (C): 33.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
@@ -89,12 +78,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-18 13:17 netz/velstand-d8e78f8d-3500 ended: the last 3 networks passed
 
 == Updater (zuletzt)
-2026-12-26 18:10 building ea4b62b with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-26 18:13 built trainer 0471373ba979050832359f25c787893e83f6af6f
-2026-12-26 18:14 running ea4b62b, trainer 0471373ba979050832359f25c787893e83f6af6f
-2026-12-26 19:50 building 8221ddd with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
-2026-12-26 19:53 built trainer 0471373ba979050832359f25c787893e83f6af6f
-2026-12-26 19:53 running 8221ddd, trainer 0471373ba979050832359f25c787893e83f6af6f
 2026-12-26 23:21 building ac8f0f1 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-26 23:24 built trainer 0471373ba979050832359f25c787893e83f6af6f
 2026-12-26 23:24 running ac8f0f1, trainer 0471373ba979050832359f25c787893e83f6af6f
@@ -104,6 +87,12 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-27 01:02 building 6cff6bf with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
 2026-12-27 01:06 built trainer 0471373ba979050832359f25c787893e83f6af6f
 2026-12-27 01:06 running 6cff6bf, trainer 0471373ba979050832359f25c787893e83f6af6f
+2026-12-27 02:47 another update is running
+2026-12-27 02:52 building 1e3cc20 with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-27 02:56 built trainer eaa3c8c44fbb4ba16e5873a8cbb5dc487e3ea86b
+2026-12-27 02:56 running 1e3cc20, trainer eaa3c8c44fbb4ba16e5873a8cbb5dc487e3ea86b
+2026-12-27 02:56 started the standing order: Laufen für Chris' gebaute Micro Duck mit schwerem Kopf (4096 Enten; beginnt als der eingebaute HD-1910-Läufer und lernt nach Pollens Laufrezept auf dieser Ente weiter; endet nach 3 bestandenen Netzen in Folge ab Runde 1500, höchstens 10000 Runden) ({"id": "ae27c2f9-a88d-5439-9e94-be3dc9cd6336", "build": "eaa3c8c44fbb4ba16e5873a8cbb5dc487e3ea86b", "task": "velocity", "iterations": 10000, "envs": 73, "seed": 1, "servo": "hd1910-chris", "endAfterPasses": 3, "endNotBefore": 1500, "initStd": 0.2, "startFrom": "velocity_hd1910"})
+2026-12-27 02:56 it begins as the network velocity_hd1910 (startFrom)
 
 == Training: d8e78f8d-c38c-56d9-aa3b-42cbee087f21, begonnen 2026-12-18 11:06:49.897069457 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
