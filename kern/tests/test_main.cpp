@@ -548,6 +548,38 @@ TEST(renderer_per_draw_lights) {
   g_gl.reset();
 }
 
+TEST(renderer_frame_budget) {
+  detail::FrameBudget budget;
+  f64 time = 10;
+  auto frames = [&](int n, f64 interval, f64 gpu_ms = -1) {
+    for (int i = 0; i < n; ++i) budget.observe(time += interval, gpu_ms);
+  };
+  frames(1, 16);
+  frames(1, 90);
+  frames(10, 16);
+  CHECK(budget.reflections() && budget.edges());
+  frames(3, 33);
+  budget.pause();
+  frames(1, 5000);
+  frames(3, 16, 16);
+  CHECK(budget.reflections());
+  frames(1, 16, 16);
+  CHECK(!budget.reflections() && budget.edges());
+  frames(4, 33);
+  CHECK(!budget.edges());
+  frames(150, 16, 14);  // Almost on time, but no GPU headroom.
+  CHECK(!budget.edges());
+  frames(125, 16);
+  CHECK(budget.edges() && !budget.reflections());
+  frames(125, 16, 8);
+  CHECK(budget.reflections());
+  frames(4, 25);  // Failed probe. Require a longer recovery.
+  frames(125, 16);
+  CHECK(budget.edges() && !budget.reflections());
+  frames(125, 16);
+  CHECK(budget.reflections());
+}
+
 TEST(renderer_adaptive_post) {
   g_gl.reset();
   BloomPass bloom;

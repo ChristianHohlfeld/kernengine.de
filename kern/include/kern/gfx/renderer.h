@@ -2,7 +2,7 @@
 //
 // Meshes are uploaded once (upsert) and afterwards only their instance
 // streams change (update_instances), so per-frame CPU cost follows what moves.
-// One standard program draws every mesh; games add looks through
+// One standard shader draws every mesh; games add looks through
 // ShaderExtensions.
 //
 // Frame:
@@ -23,6 +23,7 @@
 #include <memory>
 #include <vector>
 
+#include "kern/gfx/detail/frame_budget.h"
 #include "kern/gfx/mesh.h"
 #include "kern/gfx/passes.h"
 #include "kern/gfx/program.h"
@@ -234,13 +235,16 @@ class Renderer {
   std::vector<f32> scratch_transforms_, scratch_tints_, scratch_normals_;  // per slot: handed out by allocate_id() and not yet released
   std::vector<Texture> textures_;
 
-  Program program_;
+  // Compile both surface tiers at start, never in the render loop.
+  Program program_, compact_program_;
+  const Program* active_program_ = nullptr;
+  void select_program(const Program& program);
   UniformCache cache_;
   struct Locations {
     u32 view_projection, material, emissive, alpha_cutoff, unlit, linear_color, pbr, has_texture, texture, skin_enabled, bones;
     u32 sun_direction, sun_color, sky_color, ground_color, fog_color, eye, env_zenith, env_horizon, env_ground;
     u32 fog_density, exposure, env_intensity, grade, fog_height_falloff, fog_sun_scatter;
-    u32 point_count, point_pos_range, point_color_intensity;
+    u32 point_count, point_pos_range, point_color_intensity, point_ranges, point_origin, point_scale;
     u32 shadow_enabled, shadow_map, shadow_projection, shadow_bias, shadow_filter, shadow_texel, shadow_fade;
     u32 ao_out;
   } u_{};
@@ -259,7 +263,10 @@ class Renderer {
 
   // GPU timer
   bool timer_supported_ = false;
-  std::vector<u32> pending_queries_, free_queries_;
+  struct Timer { u32 id; bool presented; };
+  std::vector<Timer> pending_queries_;
+  std::vector<u32> free_queries_;
+  detail::FrameBudget frame_budget_;
   f64 last_gpu_ms_ = -1;
 
   // per-frame scratch, reused

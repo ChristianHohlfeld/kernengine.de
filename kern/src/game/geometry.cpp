@@ -354,7 +354,20 @@ struct CityLayout {
         }
       }
     out.trunk = primitives::cylinder(0.16f, 2.2f, 8, {0.36f, 0.25f, 0.16f});
-    out.crown = primitives::cone(1.5f, 4.2f, 10, {0.22f, 0.42f, 0.18f});
+    // A single closed canopy shared by every instance. Shape it in local space
+    // without advancing the layout RNG, keeping saved tree IDs stable.
+    out.crown = primitives::sphere(1, 7, 4, {0.48f, 0.68f, 0.32f});
+    for (u32 v = 0; v < out.crown.vertex_count(); ++v) {
+      f32* p = &out.crown.positions[v * 3];
+      const f32 z = p[2];
+      const f32 lobe = p[0] * (p[0] * p[0] - 3 * p[1] * p[1]);
+      const f32 radius = 1.52f - 0.34f * z + 0.2f * lobe;
+      p[0] = p[0] * radius + 0.14f * z;
+      p[1] *= radius;
+      p[2] = 2.0f + 2.1f * z - 0.22f * lobe;
+      const f32 shade = 0.8f + 0.26f * z + 0.12f * lobe;
+      for (u32 k = 0; k < 3; ++k) out.crown.colors[v * 3 + k] *= shade;
+    }
   }
 };
 
@@ -400,6 +413,9 @@ static bool build_city_impl(const CityComponent& city, CityGeometry& out, CityRe
   RoadOptions ro;
   ro.radius = 4000;
   ro.chunk_size = 200;
+  // This grid lies on a plane. Keep the same world UVs and dash spacing
+  // without the short segments used to follow elevation changes on terrain.
+  ro.segment_length = 32;
   ro.palette = {{0.20, 0.21, 0.23}, {0.90, 0.89, 0.86}};
   RoadBuilder road_builder;
   if (!road_builder.begin(layout.roads.data(), layout.roads.size(), ro, HeightSampler{})) return false;
