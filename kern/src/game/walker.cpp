@@ -351,6 +351,13 @@ f32 duck_link_factor(i32 link, f32 total, f32 head) {
   const f32 more = head - duck_head_as_built(total);
   return built + (link == 0 ? -more : more) / kDuckLinks[link].mass;
 }
+// Where the head's own link has its centre of mass for the whole head's to be where it was measured (robot_head_forward, _up).
+Vec3 duck_head_shift(const ServoProfile& p, f32 total) {
+  if (p.robot_head_forward == 0 && p.robot_head_up == 0) return {0, 0, 0};
+  const f32 whole = p.robot_head > 0 ? p.robot_head : duck_head_as_built(total);
+  const f32 more = whole / (kDuckLinks[kHeadLink].mass * duck_link_factor(kHeadLink, total, p.robot_head));
+  return {p.robot_head_forward * more, 0, p.robot_head_up * more};
+}
 // What a robot nothing is drawn for weighs with this profile: weighed, the middle of the range, or the model's (0).
 f32 duck_build_mass(const ServoProfile& p) {
   if (p.robot_mass > 0) return p.robot_mass;
@@ -381,9 +388,10 @@ DuckBalance duck_balance(const ServoProfile& p) {
   for (i32 i = 0; i < kLinkCount; ++i) {
     const f32 m = kDuckLinks[i].mass * duck_link_factor(i, total, p.robot_head);
     if (i == 0) trunk = m;
+    const Vec3 shift = i == kHeadLink ? duck_head_shift(p, total) : Vec3{0, 0, 0};
     mass += m;
-    x += m * (kDuckLinks[i].pos.x + kDuckLinks[i].com.x);
-    z += m * (kDuckLinks[i].pos.z + kDuckLinks[i].com.z);
+    x += m * (kDuckLinks[i].pos.x + kDuckLinks[i].com.x + shift.x);
+    z += m * (kDuckLinks[i].pos.z + kDuckLinks[i].com.z + shift.z);
   }
   b.com = b.model = x / mass;
   b.height = z / mass;
@@ -619,6 +627,8 @@ void set_micro_duck_servo(Level& level, ActorId trunk, i32 link, const ServoProf
     if (p.robot_toes > 0) com.x += duck_balance(p).trunk_shift;
     a->body->center_of_mass = com * s;
   }
+  if (link == kHeadLink && (p.robot_head_forward != 0 || p.robot_head_up != 0))
+    a->body->center_of_mass = (kDuckLinks[link].com + duck_head_shift(p, p.robot_mass)) * s;
   for (JointComponent& j : a->joints) {
     if (!j.servo) continue;
     j.armature = p.armature * s5;

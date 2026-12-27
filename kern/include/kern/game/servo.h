@@ -62,6 +62,8 @@ struct ServoProfile {
   /// and beak. Measured without taking it apart (duck_head_mass). What differs from the model sits in the head's own
   /// link, and the trunk has that much less: the whole weight stays robot_mass.
   f32 robot_head = 0;
+  /// ... and where its centre of mass is, against the model's in the home pose (m, forward and up; 0: as the model has it).
+  f32 robot_head_forward = 0, robot_head_up = 0;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.
   std::string motor;
