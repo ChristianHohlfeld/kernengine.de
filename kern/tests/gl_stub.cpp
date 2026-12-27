@@ -13,6 +13,8 @@ using namespace kern;
 GlStub g_gl;
 
 namespace {
+u32 framebuffer = 0;
+std::unordered_map<u32, bool> has_depth;
 u32 g_next = 1, light_count_location = 0, light_color_location = 0;
 std::unordered_map<std::string, u32> g_locations;
 u32 next_handle() { return g_next++; }
@@ -41,14 +43,21 @@ void texImage2D(u32, i32, i32, i32, i32, u32, u32, const void*, u32) {}
 void texParameteri(u32, u32, i32) {}
 void generateMipmap(u32) {}
 u32 createFramebuffer() { return next_handle(); }
-void deleteFramebuffer(u32) {}
-void bindFramebuffer(u32, u32) {}
-void framebufferTexture2D(u32, u32, u32, u32, i32) {}
+void deleteFramebuffer(u32 id) { has_depth.erase(id); }
+void bindFramebuffer(u32, u32 id) { framebuffer = id; }
+void framebufferTexture2D(u32, u32 attachment, u32, u32 texture, i32) {
+  if (attachment == DEPTH_ATTACHMENT) has_depth[framebuffer] = texture != 0;
+}
 u32 checkFramebufferStatus(u32) {
   if (g_gl.fail_framebuffer_after > 0 && --g_gl.fail_framebuffer_after == 0) return 0;
   return FRAMEBUFFER_COMPLETE;
 }
-void drawBuffers(const u32*, i32 n) { if (n > 1) g_gl.scene_buffers = n; }
+void drawBuffers(const u32* attachments, i32 n) {
+  if (!n || attachments[0] != COLOR_ATTACHMENT0) return;
+  // The scene and the two AO targets both support multiple colour attachments.
+  if (has_depth[framebuffer]) g_gl.scene_buffers = n;
+  else g_gl.ao_buffers = n;
+}
 void readBuffer(u32) {}
 u32 createRenderbuffer() { return next_handle(); }
 void deleteRenderbuffer(u32) {}

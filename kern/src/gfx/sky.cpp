@@ -3,6 +3,7 @@
 
 #include "kern/gfx/passes.h"
 #include "kern/gfx/shader.h"
+#include "atmosphere.h"
 
 namespace kern {
 
@@ -30,6 +31,7 @@ uniform vec3 uSun, uMoon, uBlastDir;
 uniform vec2 uWind;
 uniform vec3 uFogColor, uSunColor, uSunLight;
 uniform float uFogSunScatter, uFogHorizon;
+uniform bool uHeightFog;
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outHdr;
 layout(location=2) out vec4 outAo;  // scene target: no indirect share (WebGL needs every draw buffer written)
@@ -56,17 +58,21 @@ void main() {
   float h = max(d.z, 0.0);
   vec3 s = normalize(uSun);
   float mu = max(dot(d, s), 0.0);
-  // day -> golden hour -> moonlit night (never pitch black)
-  float dusk = clamp(1.0 - abs(s.z) * 4.0, 0.0, 1.0) * (1.0 - uNight * 0.6);
-  vec3 zen = mix(vec3(0.05, 0.2, 0.62), vec3(0.012, 0.022, 0.06), uNight);
-  vec3 hor = mix(vec3(0.52, 0.66, 0.86), vec3(0.05, 0.075, 0.13), uNight);
-  hor = mix(hor, vec3(0.95, 0.48, 0.22), dusk * 0.55);
-  zen = mix(zen, vec3(0.16, 0.14, 0.32), dusk * 0.35);
-  vec3 col = mix(hor, zen, pow(h, 0.45));
-  col += vec3(1.0, 0.62, 0.32) * pow(1.0 - h, 5.0) * (0.18 + 0.5 * dusk)
-       * (0.5 + 0.5 * dot(normalize(d.xy + 1e-4), normalize(s.xy + 1e-4))) * uSunUp;
-  col += (vec3(1.0, 0.93, 0.8) * (pow(mu, 8.0) * 0.22 + pow(mu, 64.0) * 0.5)
-       + vec3(1.0, 0.97, 0.9) * smoothstep(0.9993, 0.99975, mu) * 12.0) * uSunUp;
+  // Approximate optical air mass, Rayleigh extinction and forward
+  // scattering. The solar spectrum reddens along the grazing path.
+  float dusk = 1.0 - smoothstep(0.0, 0.42, abs(s.z));
+  float air = inversesqrt(0.016 + h * h);
+  vec3 beta = vec3(0.065, 0.145, 0.33);
+  vec3 transmittance = exp(-beta * air);
+  vec3 solar = exp(-beta * (inversesqrt(0.008 + max(0.0, s.z) * max(0.0, s.z)) - 1.0));
+  float angle = dot(d, s);
+  float mie = 1.64 - 1.6 * angle;
+  vec3 scatter = (1.0 - transmittance) * (1.0 + angle * angle) * vec3(0.82, 1.04, 1.36);
+  vec3 hor = mix(vec3(0.58, 0.78, 1.0), vec3(0.022, 0.036, 0.085), uNight);
+  vec3 col = scatter * (1.0 - 0.64 * dusk) + solar * (0.024 * air + 0.022 * inversesqrt(mie) / mie);
+  col += dusk * vec3(1.0, 0.29, 0.075) * exp(-6.0 * h) * (0.28 + 1.3 * mu);
+  col = mix(col, mix(hor, vec3(0.002, 0.006, 0.022), sqrt(h)), uNight);
+  col += solar * smoothstep(0.99988, 0.99999, mu) * 32.0 * uSunUp;
   if (uNight > 0.01) {
     vec3 m = normalize(uMoon);
     float mm = max(dot(d, m), 0.0);
@@ -89,17 +95,27 @@ void main() {
       uv += normalize(d.xy - b.xy + 1e-4) * push;
     }
     float c = fbm(uv * 1.3);
-    float cov = smoothstep(0.52, 0.78, c) * smoothstep(0.02, 0.25, d.z);
-    float lit = 0.75 + 0.35 * fbm(uv * 1.3 + s.xy * 0.08) - 0.25 * smoothstep(0.6, 0.95, c);
-    vec3 cc = mix(vec3(0.62, 0.66, 0.72), vec3(1.0, 0.98, 0.95), lit) + vec3(1.0, 0.85, 0.6) * pow(mu, 6.0) * 0.4 * uSunUp;
-    cc = mix(cc, mix(vec3(0.03, 0.04, 0.07), vec3(0.16, 0.18, 0.24), lit), uNight);
-    cc = mix(cc, cc * vec3(1.1, 0.75, 0.6), dusk * 0.6);
-    col = mix(col, cc, cov * 0.92);
+    float cov = smoothstep(0.45, 0.70, c) * smoothstep(0.02, 0.22, d.z);
+    if (cov > 0.0) {
+      // Directional self-shadow on the cloud layer, bright thin edges
+      // towards the light and a cooler, optically dense base.
+      float ahead = fbm(uv * 1.3 + s.xy * 0.16);
+      float lit = smoothstep(-0.15, 0.22, c - ahead + 0.55 - c * 0.92);
+      float rim = (1.0 - cov) * pow(mu, 8.0);
+      vec3 cc = mix(vec3(0.19, 0.26, 0.39), vec3(0.052, 0.043, 0.092), dusk);
+      cc += solar * (lit * 1.52 + rim * 2.4) * uSunUp;
+      cc = mix(cc, vec3(0.012, 0.020, 0.046) * (0.72 + lit), uNight);
+      col = mix(col, cc, cov);
+    }
   }
   col = mix(col, hor * 0.92, (1.0 - smoothstep(-0.2, 0.0, d.z)));
+  if (uHeightFog && uFogHorizon > 0.0) {
+    vec3 haze = airRadiance(uFogColor, uSunColor, uFogSunScatter, dot(d, normalize(uSunLight)), 1.0);
+    col = mix(col, haze, uFogHorizon * (1.0 - smoothstep(-0.02, 0.16, d.z)));
+  }
   outHdr = vec4(max(col, vec3(0.0)), 1.0);
   vec3 ldr = linearToSrgb(acesFilmic(col));
-  if (uFogHorizon > 0.0) {
+  if (!uHeightFog && uFogHorizon > 0.0) {
     // The horizon dissolves into the scene fog (same colour, same sun glow), so fogged
     // buildings melt into the sky instead of standing against a different colour.
     vec3 fogColor = uFogColor;
@@ -117,6 +133,7 @@ void main() {
 bool SkyPass::init() {
   std::string fragment = kSkyFragmentHead;
   fragment += kGlslToneMap;
+  fragment += detail::kAtmosphere;
   fragment += kSkyFragmentMain;
   if (!program_.build(kSkyVertex, fragment, "sky")) return false;
   u_forward_ = program_.location("uForward");
@@ -138,6 +155,7 @@ bool SkyPass::init() {
   u_sun_color_ = program_.location("uSunColor");
   u_sun_light_ = program_.location("uSunLight");
   u_fog_sun_scatter_ = program_.location("uFogSunScatter");
+  u_height_fog_ = program_.location("uHeightFog");
   u_fog_horizon_ = program_.location("uFogHorizon");
   vao_ = gl::createVertexArray();
   cache_.reset();
@@ -181,7 +199,7 @@ void SkyPass::draw(const Camera& camera, f32 aspect, const SkyState& state, f32 
     cache_.set_vec2(u_skew_, 0, 0);
   }
   cache_.set_float(u_night_, clamp(state.night, 0.0f, 1.0f));
-  cache_.set_float(u_sun_up_, sun.z > -0.05f ? 1.0f : 0.0f);
+  cache_.set_float(u_sun_up_, clamp(0.5f + 12.0f * sun.z, 0.0f, 1.0f));
   cache_.set_float(u_time_, static_cast<f32>(std::fmod(time_seconds, 3600.0)));
   cache_.set_float(u_clouds_, state.clouds ? 1.0f : 0.0f);
   cache_.set_float(u_exposure_, exposure);
@@ -190,9 +208,10 @@ void SkyPass::draw(const Camera& camera, f32 aspect, const SkyState& state, f32 
   cache_.set_vec3(u_moon_, normalize(state.moon, {0.4f, 0.5f, 0.76f}));
   cache_.set_vec3(u_blast_dir_, state.blast_direction);
   cache_.set_vec2(u_wind_, state.wind.x, state.wind.y);
+  cache_.set_int(u_height_fog_, height_fog_ ? 1 : 0);
   cache_.set_float(u_fog_horizon_, atmosphere.horizon);
   if (atmosphere.horizon > 0) {
-    cache_.set_vec3(u_fog_color_, atmosphere.fog_color);
+    cache_.set_vec3(u_fog_color_, height_fog_ ? detail::fog_radiance(atmosphere.fog_color) : atmosphere.fog_color);
     cache_.set_vec3(u_sun_color_, atmosphere.sun_color);
     cache_.set_vec3(u_sun_light_, atmosphere.sun_direction);
     cache_.set_float(u_fog_sun_scatter_, atmosphere.sun_scatter);

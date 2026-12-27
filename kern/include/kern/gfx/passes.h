@@ -26,6 +26,7 @@ struct KERN_BLUEPRINT_TYPE ShadowOptions {
   i32 filter = 9;
 };
 
+class Renderer;
 class SunShadowMap {
  public:
   bool init(const ShadowOptions& options);
@@ -46,6 +47,10 @@ class SunShadowMap {
   f32 extent() const { return extent_; }
 
  private:
+  friend class Renderer;
+  u32 draw_scene(Span<Mesh* const> meshes, Vec3 focus, Vec3 sun, u32 layers, f32 extent, const Renderer* renderer);
+  Program mask_;
+  u32 mask_matrix_ = 0, mask_bones_ = 0, mask_skinned_ = 0, mask_alpha_ = 0, mask_texture_ = 0;
   ShadowOptions options_;
   Program program_;
   u32 u_matrix_ = 0, u_bones_ = 0, u_skinned_ = 0;
@@ -92,6 +97,9 @@ class SkyPass {
   Program program_;
   u32 vao_ = 0;
   u32 u_forward_ = 0, u_right_ = 0, u_up_ = 0, u_tan_half_ = 0, u_skew_ = 0, u_night_ = 0, u_sun_up_ = 0, u_time_ = 0;
+  friend class Renderer;
+  bool height_fog_ = false;
+  u32 u_height_fog_ = 0;
   u32 u_clouds_ = 0, u_exposure_ = 0, u_blast_age_ = 0, u_sun_ = 0, u_moon_ = 0, u_blast_dir_ = 0, u_wind_ = 0;
   u32 u_fog_color_ = 0, u_sun_color_ = 0, u_sun_light_ = 0, u_fog_sun_scatter_ = 0, u_fog_horizon_ = 0;
   UniformCache cache_;
@@ -144,9 +152,13 @@ class BloomPass {
   bool begin_scene(i32 w, i32 h, f64 now, bool hidden, bool record_ao);
   struct Reflection {
     const Mat4& projection;
-    Vec3 up, zenith, horizon, ground;
+    const Mat4& view;
+    Vec3 zenith, horizon, ground;
   };
-  void end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection);
+  void end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce = 0, bool resolve_hdr = false, bool deferred = false);
+  bool prepare_lighting();
+  bool lighting_supported_ = true;
+  Target lit_;
   bool resize(i32 w, i32 h, bool record_ao);
   void free_targets();
   Target make_target(i32 w, i32 h, bool hdr);
@@ -162,8 +174,9 @@ class BloomPass {
   u32 vao_ = 0;
   // uniform locations
   u32 bright_src_ = 0, bright_threshold_ = 0, blur_src_ = 0, blur_dir_ = 0, copy_src_ = 0;
+  u32 c_bounce_ = 0;
   u32 c_scene_ = 0, c_hdr_ = 0, c_b1_ = 0, c_b2_ = 0, c_s1_ = 0, c_s2_ = 0, c_exposure_ = 0, c_grade_ = 0;
-  u32 c_up_ = 0, c_zenith_ = 0, c_horizon_ = 0, c_ground_ = 0;
+  u32 c_view_ = 0, c_zenith_ = 0, c_horizon_ = 0, c_ground_ = 0;
   u32 c_effects_ = 0, c_ao_share_ = 0, c_ao_ = 0, c_depth_ = 0, c_ao_scale_ = 0, c_proj_ = 0;
 };
 
@@ -208,7 +221,10 @@ class AmbientOcclusionPass {
   bool half_resolution() const { return half_; }
 
  private:
-  struct Target { u32 texture = 0, framebuffer = 0; i32 w = 0, h = 0; };
+  friend class Renderer;
+  bool compute_scene(u32 depth, i32 width, i32 height, const Mat4& projection, f64 now, u32 hdr);
+  bool attach_bounce();
+  struct Target { u32 texture = 0, framebuffer = 0, bounce = 0; i32 w = 0, h = 0; };
   bool init_programs();
   bool resize(i32 w, i32 h);
   void free_targets();
@@ -223,7 +239,8 @@ class AmbientOcclusionPass {
   Program main_, denoise_;
   u32 vao_ = 0;
   u32 m_depth_ = 0, m_full_ = 0, m_ao_size_ = 0, m_proj_ = 0, m_radius_ = 0, m_power_ = 0, m_slices_ = 0, m_steps_ = 0;
-  u32 d_src_ = 0;
+  u32 m_hdr_ = 0, m_gather_ = 0, d_src_ = 0, d_light_ = 0, d_gather_ = 0;
+  bool bounce_supported_ = true, gathered_ = false;
 };
 
 }  // namespace kern

@@ -3,6 +3,7 @@
 #include "kern/gfx/passes.h"
 #include "kern/gfx/shader.h"
 #include "environment.h"
+#include "occlusion.h"
 
 namespace kern {
 
@@ -51,39 +52,18 @@ constexpr const char* kCopy = "uniform sampler2D tSrc;\nvoid main() { o = vec4(t
 
 constexpr const char* kCombine = R"GLSL(
 uniform sampler2D tScene, tHdr, tB1, tB2, tAoShare;
-uniform sampler2D tAo, tDepth;
+uniform sampler2D tBounce;
 uniform float uS1, uS2;
-uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace
-uniform vec2 uAoScale;  // AO size / scene size
-uniform vec3 uWorldUp;
-uniform vec4 uProj;     // P[0][0], P[1][1], P[2][2], P[3][2]
+uniform int uGrade, uEffects;  // 1: AO, 2: edge filter, 4: reflection trace, 8: diffuse bounce, 16: resolve HDR
+uniform mat4 uView;
 vec3 present(vec3 hdr) {
   vec3 rgb = acesFilmic(hdr);
   if (uGrade == 1) rgb = gradeColor(rgb);
   return linearToSrgb(clamp(rgb, 0.0, 1.0));
 }
-// GTAO visibility at a scene pixel: depth-aware bilinear upsample (texels of another surface get no weight).
-float aoVisibility(ivec2 px) {
-  if (uAoScale.x == 1.0) return texelFetch(tAo, px, 0).r;
-  float w = uProj.w / ((texelFetch(tDepth, px, 0).r * 2.0 - 1.0) + uProj.z);
-  // At half resolution AO texel i represents scene texel 2*i, even for odd sizes.
-  ivec2 b = px / 2, last = textureSize(tAo, 0) - 1;
-  vec2 f = vec2(px & ivec2(1)) * 0.5;
-  float tolerance = w * 0.03 + 0.03, sum = 0.0, weights = 0.0;
-  for (int j = 0; j < 2; ++j)
-    for (int i = 0; i < 2; ++i) {
-      vec2 s = texelFetch(tAo, clamp(b + ivec2(i, j), ivec2(0), last), 0).rg;
-      float wt = ((i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y) + 1e-3) * max(0.0, 1.0 - abs(s.g - w) / tolerance);
-      sum += s.r * wt;
-      weights += wt;
-    }
-  return weights > 1e-5 ? sum / weights : 1.0;
-}
-// Multi-bounce fit of GTAO (Jimenez et al. 2016): bright albedo regains light bounced between occluders.
-vec3 aoMultiBounce(float v, vec3 albedo) {
-  vec3 a = 2.0404 * albedo - 0.3324, b = -4.7951 * albedo + 0.6417, c = 2.7552 * albedo + 0.6903;
-  return max(vec3(v), ((v * a + b) * v + c) * v);
-}
+)GLSL";
+
+constexpr const char* kResolve = R"GLSL(
 // Screen-space specular transport in the existing composite. Reconstruct the
 // normal from nearest-depth neighbours; at a silhouette the other side of a
 // depth jump must not define the reflecting plane.
@@ -95,12 +75,17 @@ vec3 closestSlope(vec3 p, vec2 offset) {
   vec3 a = viewPosition(vUv + offset) - p, b = p - viewPosition(vUv - offset);
   return abs(a.z) < abs(b.z) ? a : b;
 }
-vec4 traceReflection(float code) {
+vec4 traceReflection(float code, vec3 record) {
   vec2 texel = 1.0 / vec2(textureSize(tDepth, 0));
   vec3 p = viewPosition(vUv);
-  vec3 dx = closestSlope(p, vec2(texel.x, 0.0));
-  vec3 dy = closestSlope(p, vec2(0.0, texel.y));
-  vec3 normal = cross(dx, dy);
+  vec3 normal;
+  if ((uEffects & 16) != 0) {
+    normal = mat3(uView) * decodeNormal(record);
+  } else {
+    vec3 dx = closestSlope(p, vec2(texel.x, 0.0));
+    vec3 dy = closestSlope(p, vec2(0.0, texel.y));
+    normal = cross(dx, dy);
+  }
   if (dot(normal, normal) < 1e-22) return vec4(0.0);
   vec3 ray = normalize(p), n = normalize(normal);
   if (dot(ray, n) >= -0.035) return vec4(0.0);
@@ -147,8 +132,8 @@ vec4 traceReflection(float code) {
       }
       // Replace the same environment lobe used by the forward shader.
       // Reconstruct it only at a hit; no third scene target without GTAO.
-      vec3 environment = mix(environmentReflection(dot(r, uWorldUp), 1.0),
-                             environmentIrradiance(dot(n, uWorldUp)), rough * 0.57);
+      vec3 environment = mix(environmentReflection(dot(r, uView[2].xyz), 1.0),
+                             environmentIrradiance(dot(n, uView[2].xyz)), rough * 0.57);
       return vec4(hit - environment, weight * confidence);
     }
     lo = k;
@@ -159,15 +144,20 @@ vec4 traceReflection(float code) {
 // Smooth stair steps in display space. A straight edge has no contrast along
 // its tangent and isolated thin lines have opposite gradients: leave both alone.
 // Reuse the scene texture with no extra pass.
+vec3 displayAt(vec2 uv) {
+  if ((uEffects & 16) != 0 && textureLod(tDepth, uv, 0.0).r < 1.0)
+    return present(textureLod(tHdr, uv, 0.0).rgb);
+  return textureLod(tScene, uv, 0.0).rgb;
+}
 vec3 resolveEdge(vec3 c) {
   // Most 2x2 groups are flat: reject them before touching neighbouring texels.
   float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
   if (fwidth(y) < 0.045) return c;
   vec2 d = 1.0 / vec2(textureSize(tScene, 0));
-  vec3 w = textureLod(tScene, vUv - vec2(d.x, 0.0), 0.0).rgb;
-  vec3 e = textureLod(tScene, vUv + vec2(d.x, 0.0), 0.0).rgb;
-  vec3 s = textureLod(tScene, vUv - vec2(0.0, d.y), 0.0).rgb;
-  vec3 n = textureLod(tScene, vUv + vec2(0.0, d.y), 0.0).rgb;
+  vec3 w = displayAt(vUv - vec2(d.x, 0.0));
+  vec3 e = displayAt(vUv + vec2(d.x, 0.0));
+  vec3 s = displayAt(vUv - vec2(0.0, d.y));
+  vec3 n = displayAt(vUv + vec2(0.0, d.y));
   const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
   vec2 g = abs(vec2(dot(e - w, luma), dot(n - s, luma)));
   float corner = min(g.x, g.y), contrast = max(g.x, g.y);
@@ -177,8 +167,14 @@ vec3 resolveEdge(vec3 c) {
 void main() {
   ivec2 px = ivec2(gl_FragCoord.xy);
   vec4 sampleColor = texelFetch(tScene, px, 0);
-  vec3 scene = sampleColor.rgb;
-  if ((uEffects & 2) != 0) scene = resolveEdge(scene);
+  // Sky and clear colour already have their final display values.
+  bool resolve = (uEffects & 16) != 0 && texelFetch(tDepth, px, 0).r < 1.0;
+  vec3 scene = sampleColor.rgb, edge = vec3(0.0);
+  if ((uEffects & 2) != 0) {
+    if (resolve) scene = present(texelFetch(tHdr, px, 0).rgb);
+    edge = resolveEdge(scene) - scene;
+    scene += edge;
+  }
   vec3 b = vec3(0.0);
   if (uS1 > 0.0) b = texture(tB1, vUv).rgb * uS1 + texture(tB2, vUv).rgb * uS2;
   bool glow = max(b.r, max(b.g, b.b)) >= 1e-4;
@@ -186,20 +182,28 @@ void main() {
   if ((uEffects & 1) != 0) share = texelFetch(tAoShare, px, 0);
   bool occluded = max(share.r, max(share.g, share.b)) > 0.002;
   bool trace = (uEffects & 4) != 0 && sampleColor.a == 1.0;
-  if (!glow && !occluded && !trace) { o = vec4(scene, 1.0); return; }
+  bool receive = (uEffects & 8) != 0 && share.a > 0.0 && sampleColor.a == 1.0;
+  if (!resolve && !glow && !occluded && !trace && !receive) { o = vec4(scene, 1.0); return; }
   vec4 hdr = texelFetch(tHdr, px, 0);
   vec3 h = max(hdr.rgb, 0.0), h2 = h;
   vec4 reflected = vec4(0.0);
   if (trace && hdr.a < 1.0 && hdr.a > 0.0 && texelFetch(tDepth, px, 0).r < 1.0)
-    reflected = traceReflection(floor(hdr.a * 1024.0 + 0.5));
-  if (!glow && !occluded && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
+    reflected = traceReflection(floor(hdr.a * 1024.0 + 0.5), sampleColor.rgb);
+  if (!resolve && !glow && !occluded && !receive && reflected.a == 0.0) { o = vec4(scene, 1.0); return; }
   // Apply visibility once to the indirect light including the replacement.
   vec3 change = reflected.a * reflected.rgb;
-  if (occluded) {
-    vec3 visibility = aoMultiBounce(aoVisibility(px), vec3(share.a));
+  if (occluded || receive) {
+    vec3 incoming;
+    float v = aoVisibility(px, incoming);
+    // The gathered term replaces the local albedo fit on diffuse receivers.
+    // Only the blocked solid angle is populated. The source is HDR before AO.
+    vec3 visibility = receive ? vec3(v) : aoMultiBounce(v, vec3(share.a));
+    if (receive) h2 += incoming * share.a;
     h2 -= (h * share.rgb + change) * (1.0 - visibility);
   }
   h2 = max(h2 + change, 0.0);
+  if (resolve) { o = vec4(clamp(present(h2 + b) + edge, 0.0, 1.0), 1.0); return; }
+  if (!glow && h2 == h) { o = vec4(scene, 1.0); return; }
   o = vec4(clamp(scene + present(h2 + b) - present(h), 0.0, 1.0), 1.0);
 }
 )GLSL";
@@ -246,6 +250,8 @@ bool BloomPass::init_programs() {
   combine += kGlslToneMap;
   combine += detail::kEnvironment;
   combine += kCombine;
+  combine += detail::kOcclusion;
+  combine += kResolve;
   if (!bright_.build(kFullscreenVertex, std::string(kHead) + kBright, "bloom bright") ||
       !blur_.build(kFullscreenVertex, std::string(kHead) + kBlur, "bloom blur") ||
       !copy_.build(kFullscreenVertex, std::string(kHead) + kCopy, "bloom copy") ||
@@ -270,10 +276,11 @@ bool BloomPass::init_programs() {
   c_effects_ = combine_.location("uEffects");
   c_ao_share_ = combine_.location("tAoShare");
   c_ao_ = combine_.location("tAo");
+  c_bounce_ = combine_.location("tBounce");
   c_depth_ = combine_.location("tDepth");
   c_ao_scale_ = combine_.location("uAoScale");
   c_proj_ = combine_.location("uProj");
-  c_up_ = combine_.location("uWorldUp");
+  c_view_ = combine_.location("uView");
   c_zenith_ = combine_.location("uEnvZenith");
   c_horizon_ = combine_.location("uEnvHorizon");
   c_ground_ = combine_.location("uEnvGround");
@@ -292,8 +299,26 @@ BloomPass::Target BloomPass::make_target(i32 w, i32 h, bool hdr) {
   return t;
 }
 
+// With bloom disabled the lighting pass writes straight to the display.
+// Otherwise it needs a single HDR target, allocated on first use.
+bool BloomPass::prepare_lighting() {
+  if (!glow_on_) return true;
+  if (!lighting_supported_) return false;
+  if (lit_.framebuffer) return true;
+  lit_ = make_target(w_, h_, true);
+  lighting_supported_ = lit_.texture && lit_.framebuffer &&
+                        gl::checkFramebufferStatus(gl::FRAMEBUFFER) == gl::FRAMEBUFFER_COMPLETE;
+  if (!lighting_supported_) {
+    if (lit_.texture) gl::deleteTexture(lit_.texture);
+    if (lit_.framebuffer) gl::deleteFramebuffer(lit_.framebuffer);
+    lit_ = Target{};
+  }
+  bind_scene();
+  return lighting_supported_;
+}
+
 void BloomPass::free_targets() {
-  for (Target* t : {&main_, &a1_, &b1_, &a2_, &b2_}) {
+  for (Target* t : {&main_, &lit_, &a1_, &b1_, &a2_, &b2_}) {
     if (t->texture) gl::deleteTexture(t->texture);
     if (t->hdr) gl::deleteTexture(t->hdr);
     if (t->depth) gl::deleteTexture(t->depth);
@@ -305,7 +330,8 @@ void BloomPass::free_targets() {
 }
 
 bool BloomPass::resize(i32 w, i32 h, bool record_ao) {
-  if (w == w_ && h == h_ && main_.framebuffer && (main_.ao != 0) == record_ao && (a1_.texture != 0) == glow_on_) return true;
+  // Keep the existing depth and material targets on a temporary downgrade.
+  if (w == w_ && h == h_ && main_.framebuffer && (main_.ao != 0) == record_ao && (!glow_on_ || a1_.texture)) return true;
   free_targets();
   main_ = make_target(w, h, false);
   main_.hdr = make_texture(w, h, true);
@@ -364,11 +390,13 @@ bool BloomPass::begin(i32 width, i32 height, f64 now, bool page_hidden) {
 bool BloomPass::begin_scene(i32 width, i32 height, f64 now, bool hidden, bool record_ao) {
   if (!options_.enabled || !supported_) return false;
   const f64 dt = now - last_frame_at_;
-  if (hidden || last_frame_at_ <= 0 || dt <= 0 || dt >= 200) {
+  if (hidden || last_frame_at_ <= 0 || dt <= 0 || dt > 1000) {
     slow_since_ = 0;
     frame_avg_ = 16;
   } else {
-    frame_avg_ += (dt - frame_avg_) * 0.05;
+    // A very slow sequence still counts. Limit the effect of a single
+    // stall, and use the same pause boundary as the frame controller.
+    frame_avg_ += (min_of(dt, 100.0) - frame_avg_) * 0.05;
     const bool change = glow_on_ ? frame_avg_ > kDisableFrameMs : frame_avg_ < 18;
     if (!change || options_.forced) slow_since_ = 0;
     else if (!slow_since_) slow_since_ = now;
@@ -410,7 +438,7 @@ void BloomPass::end(f32 exposure, const Occlusion* occlusion) {
   end_scene(exposure, occlusion, false, nullptr);
 }
 
-void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection) {
+void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, const Reflection* reflection, u32 bounce, bool resolve_hdr, bool deferred) {
   gl::disable(gl::DEPTH_TEST);
   gl::disable(gl::BLEND);
   gl::disable(gl::CULL_FACE);
@@ -418,7 +446,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   gl::depthMask(0);
   gl::bindVertexArray(vao_);
   if (glow_on_) {
-    bind_unit(0, main_.hdr);
+    bind_unit(0, deferred ? lit_.texture : main_.hdr);
     bright_.use();
     gl::uniform1i(bright_src_, 0);
     gl::uniform1f(bright_threshold_, kThreshold);
@@ -431,7 +459,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
     blur(a2_, b2_);
   }
   bind_unit(0, main_.texture);
-  bind_unit(1, main_.hdr);
+  bind_unit(1, deferred ? lit_.texture : main_.hdr);
   // Even unused sampler units must be complete on WebGL.
   bind_unit(2, glow_on_ ? a1_.texture : main_.texture);
   bind_unit(3, glow_on_ ? a2_.texture : main_.texture);
@@ -447,7 +475,9 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   gl::uniform1i(c_ao_share_, 4);
   gl::uniform1i(c_ao_, 5);
   gl::uniform1i(c_depth_, 6);
-  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0));
+  bind_unit(7, bounce ? bounce : main_.texture);
+  gl::uniform1i(c_bounce_, 7);
+  gl::uniform1i(c_effects_, (occlusion ? 1 : 0) | (edges ? 2 : 0) | (reflection ? 4 : 0) | (bounce ? 8 : 0) | (resolve_hdr ? 16 : 0));
   if (!occlusion) {
     bind_unit(4, main_.texture);
     bind_unit(5, main_.texture);
@@ -460,7 +490,7 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   }
   if (reflection) {
     auto set = [](u32 loc, Vec3 v) { gl::uniform3f(loc, v.x, v.y, v.z); };
-    set(c_up_, reflection->up);
+    gl::uniformMatrix4fv(c_view_, reflection->view.m, 1);
     set(c_zenith_, reflection->zenith);
     set(c_horizon_, reflection->horizon);
     set(c_ground_, reflection->ground);
@@ -471,17 +501,18 @@ void BloomPass::end_scene(f32 exposure, const Occlusion* occlusion, bool edges, 
   }
   draw(combine_, nullptr);
   // Unbind: a sampler left on a render target would be a feedback loop next frame.
-  for (i32 i = 6; i >= 0; --i) bind_unit(static_cast<u32>(i), 0);
+  for (i32 i = 7; i >= 0; --i) bind_unit(static_cast<u32>(i), 0);
   gl::bindVertexArray(0);
   gl::depthMask(1);
 }
 
 void BloomPass::destroy(bool contextLost) {
+  lighting_supported_ = true;
   if (!contextLost) {
     free_targets();
     if (vao_) gl::deleteVertexArray(vao_);
   } else {
-    main_ = a1_ = b1_ = a2_ = b2_ = Target{};
+    lit_ = main_ = a1_ = b1_ = a2_ = b2_ = Target{};
     w_ = h_ = 0;
   }
   vao_ = 0;

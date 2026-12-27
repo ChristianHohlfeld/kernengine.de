@@ -4,8 +4,10 @@
 #include <cmath>
 
 #include "kern/scene/bvh.h"
+#include "atmosphere.h"
 
 namespace kern {
+namespace detail { ShaderSource deferred_lighting_shader(); }
 
 namespace {
 
@@ -134,11 +136,16 @@ bool Renderer::init(const RendererOptions& options, Span<ShaderExtension* const>
 bool Renderer::init_gpu() {
   ShaderSource src = build_standard_shader(extensions());
   if (!program_.build(src.vertex, src.fragment, "standard")) return false;
-  if (!extensions_.empty()) {
+  {
     // Program specialisation removes unused surface code and its register
     // pressure even on GPUs that do not specialise uniform branches.
     src.fragment.insert(src.fragment.find('\n') + 1, "#define KERN_COMPACT_SURFACE\n");
-    if (!compact_program_.build(src.vertex, src.fragment, "compact")) return false;
+    if (!extensions_.empty() && !compact_program_.build(src.vertex, src.fragment, "compact")) return false;
+    src.fragment.insert(src.fragment.find('\n') + 1, "#define KERN_GEOMETRY_PASS\n");
+    if (geometry_program_.build(src.vertex, src.fragment, "surface")) {
+      const auto light = detail::deferred_lighting_shader();
+      if (!light_program_.build(light.vertex, light.fragment, "lighting")) geometry_program_.destroy(false);
+    }
   }
   active_program_ = nullptr;
   select_program(program_);
@@ -183,6 +190,8 @@ void Renderer::select_program(const Program& program) {
   u_.env_zenith = p.location("uEnvZenith");
   u_.env_horizon = p.location("uEnvHorizon");
   u_.env_ground = p.location("uEnvGround");
+  u_.sun_volume = p.location("uSunVolume");
+  u_.volume_scale = p.location("uVolumeScale");
   u_.fog_density = p.location("uFogDensity");
   u_.exposure = p.location("uExposure");
   u_.env_intensity = p.location("uEnvIntensity");
@@ -203,7 +212,9 @@ void Renderer::select_program(const Program& program) {
   u_.shadow_map = p.location("uSunShadowMap");
   u_.shadow_projection = p.location("uSunShadowProjection");
   u_.shadow_bias = p.location("uSunShadowBias");
-  for (ShaderExtension* e : extensions_) e->bind(program);
+  if (&program != &light_program_) {
+    for (ShaderExtension* e : extensions_) e->bind(program);
+  }
 }
 
 void Renderer::shutdown() {
@@ -224,11 +235,14 @@ void Renderer::shutdown() {
   free_queries_.clear();
   if (shadow_) shadow_->destroy(lost_);
   shadow_.reset();
+  sun_volume_.destroy(lost_);
   sky_pass_.destroy(lost_);
   bloom_.destroy(lost_);
   ao_.destroy(lost_);
   program_.destroy(lost_);
   compact_program_.destroy(lost_);
+  geometry_program_.destroy(lost_);
+  light_program_.destroy(lost_);
   initialised_ = false;
 }
 
@@ -498,7 +512,12 @@ bool Renderer::update_instances(u32 id, Span<const f32> transforms, Span<const f
   if (same_transforms && same_tints) return true;
 
   if (same_transforms) {
-    // Colour only: geometry, bounds, BVH and the shadow map stay valid.
+    // Only cutouts use instance opacity in the depth pass.
+    bool changed_alpha = false;
+    if (m->material.alpha == AlphaMode::mask && m->material.casts_shadow()) {
+      for (std::size_t i = 3; i < m->tints.size(); i += 4)
+        if (m->tints[i] != (default_tints ? 1.0f : tints[i])) { changed_alpha = true; break; }
+    }
     if (default_tints) {
       m->tints.assign(count * 4, 1.0f);
     } else {
@@ -506,6 +525,7 @@ bool Renderer::update_instances(u32 id, Span<const f32> transforms, Span<const f
       assign(m->tints, tints);
     }
     if (!lost_ && m->gpu.vao) write_instance_streams(*m, 2);
+    if (changed_alpha) ++shadow_revision_;
     ++scene_revision_;
     if (changed) *changed = true;
     return true;
@@ -663,6 +683,8 @@ bool Renderer::delete_texture(u32 id) {
   Texture& t = textures_[id];
   if (!t.external && t.handle && !lost_) gl::deleteTexture(t.handle);
   t = Texture{};
+  for (const Mesh* m : live_)
+    if (m->texture == id && m->material.alpha == AlphaMode::mask) { ++shadow_revision_; break; }
   bound_texture_ = ~0u;
   return true;
 }
@@ -703,7 +725,7 @@ void Renderer::set_frame_uniforms(const Mat4& vp) {
   c.set_vec3(u_.sun_color, l.sun_color);
   c.set_vec3(u_.sky_color, l.sky_color);
   c.set_vec3(u_.ground_color, l.ground_color);
-  c.set_vec3(u_.fog_color, l.fog_color);
+  c.set_vec3(u_.fog_color, l.fog_height_falloff > 0 ? detail::fog_radiance(l.fog_color) : l.fog_color);
   c.set_vec3(u_.eye, camera_.eye);
   c.set_vec3(u_.env_zenith, l.env_zenith);
   c.set_vec3(u_.env_horizon, l.env_horizon);
@@ -717,6 +739,11 @@ void Renderer::set_frame_uniforms(const Mat4& vp) {
   c.set_int(u_.texture, 0);
   c.set_int(u_.shadow_enabled, shadow_ ? 1 : 0);
   c.set_int(u_.shadow_map, 1);
+  c.set_int(u_.sun_volume, 2);
+  c.set_vec3(u_.volume_scale, volume_scale_);
+  gl::activeTexture(gl::TEXTURE0 + 2);
+  gl::bindTexture(gl::TEXTURE_2D, volume_scale_.z > 0 ? sun_volume_.texture() : 0);
+  gl::activeTexture(gl::TEXTURE0);
   if (shadow_) {
     c.set_mat4(u_.shadow_projection, shadow_->matrix().m);
     c.set_float(u_.shadow_bias, shadow_->options().bias);
@@ -729,7 +756,9 @@ void Renderer::set_frame_uniforms(const Mat4& vp) {
     gl::bindTexture(gl::TEXTURE_2D, shadow_->depth_texture());
     gl::activeTexture(gl::TEXTURE0);
   }
-  for (ShaderExtension* e : extensions_) e->frame_uniforms(cache_, *this);
+  if (active_program_ != &light_program_) {
+    for (ShaderExtension* e : extensions_) e->frame_uniforms(cache_, *this);
+  }
 }
 
 void Renderer::draw_mesh(const Mesh& m, RenderStats& stats) {
@@ -829,22 +858,33 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     if (shadow_key_valid_ && (key == shadow_key_ || params.reuse_shadow)) {
       stats.shadow_reused = true;
     } else {
-      stats.shadow_draw_calls = shadow_->draw(meshes(), focus, lighting_.sun_direction, params.layers, extent);
+      stats.shadow_draw_calls = shadow_->draw_scene(meshes(), focus, lighting_.sun_direction, params.layers, extent, this);
       shadow_key_ = key;
       shadow_key_valid_ = true;
     }
     stats.shadow_resolution = static_cast<u32>(shadow_->options().resolution);
   }
 
+  const Mat4 projection = projection_matrix(camera_, aspect);
+  if (main_view) {
+    if (presented) frame_budget_.observe(start, fresh_gpu_ms);
+    else frame_budget_.pause();
+  }
+  const bool reuse_volume = volume_scale_.z > 0 && stats.shadow_reused;
+  volume_scale_ = {};
+  if (main_view && !camera_.orthographic && !camera_.has_projection && shadow_ &&
+      frame_budget_.reflections() && lighting_.fog_height_falloff > 0 && lighting_.fog_density > 0 &&
+      lighting_.fog_sun_scatter > 0 && length(lighting_.sun_color) > 0) {
+    const f32 range = min_of(camera_.far, shadow_distance_ > 0 ? shadow_distance_ : 2 * shadow_->extent());
+    if (sun_volume_.update(width_, height_, view, projection, camera_.eye, *shadow_, range,
+                           lighting_.fog_density, lighting_.fog_height_falloff, reuse_volume))
+      volume_scale_ = {1.0f / width_, 1.0f / height_, 1.0f / range};
+  }
   if (params.framebuffer) gl::bindFramebuffer(gl::FRAMEBUFFER, params.framebuffer);  // a render target (the shadow pass left 0 bound)
   if (params.has_viewport) { gl::enable(gl::SCISSOR_TEST); gl::scissor(rect.x, rect.y, rect.width, rect.height); }
   else gl::disable(gl::SCISSOR_TEST);
   const bool record_ao = !camera_.orthographic && ao_.options().enabled && ao_.options().radius > 0 && width_ >= 4 && height_ >= 4;
   const bool post = main_view && bloom_.begin_scene(width_, height_, start, params.page_hidden, record_ao);
-  if (main_view) {
-    if (presented) frame_budget_.observe(start, fresh_gpu_ms);
-    else frame_budget_.pause();
-  }
   gl::viewport(rect.x, rect.y, rect.width, rect.height);
   gl::clearColor(params.clear_color.x, params.clear_color.y, params.clear_color.z, params.clear_color.w);
   gl::clearDepth(1);
@@ -866,17 +906,29 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   std::sort(transparent_.begin(), transparent_.end(), [](const Mesh* a, const Mesh* b) { return a->sort_distance > b->sort_distance; });
   stats.visible_meshes = static_cast<u32>(opaque_.size() + transparent_.size() + viewmodel_.size());
 
-  // Ambient occlusion without a second geometry pass: the forward pass records the indirect share of each
-  // pixel (third scene target); GTAO runs on the finished scene depth; the composite darkens that share.
+  // Forward and deferred lighting both record the indirect share per pixel.
+  // GTAO uses the finished scene depth and the composite darkens that share.
   const bool want_ao = post && record_ao;
   bool ao = false;
-  const Mat4 projection = projection_matrix(camera_, aspect);
 
   gl::enable(gl::DEPTH_TEST);
   gl::depthFunc(gl::LEQUAL);
   gl::depthMask(1);
   gl::disable(gl::BLEND);
-  select_program(!frame_budget_.edges() && compact_program_.valid() ? compact_program_ : program_);
+  // The viewmodel clears world depth. Never trace into its replacement.
+  const bool edges = post && frame_budget_.edges();
+  const bool reflections = post && frame_budget_.reflections() && !camera_.orthographic && viewmodel_.empty();
+  // Defer the display transform until after visibility, AO and bloom. Blending,
+  // the viewmodel and legacy display-space fog still need the LDR target.
+  const bool resolve_hdr = post && transparent_.empty() && viewmodel_.empty() &&
+                           options_.grade == bloom_.options_.grade &&
+                           (lighting_.fog_height_falloff > 0 || lighting_.fog_density == 0);
+  // Multiple overlapping opaque draws can share a single lighting evaluation
+  // per visible pixel. The material pass uses the existing three attachments.
+  const bool deferred = resolve_hdr && !edges && want_ao && !camera_.has_projection &&
+                        opaque_.size() > 1 && geometry_program_.valid() && bloom_.prepare_lighting();
+  const bool compact = !frame_budget_.edges() && compact_program_.valid();
+  select_program(deferred ? geometry_program_ : compact ? compact_program_ : program_);
   active_program_->use();
   bound_texture_ = ~0u;
   cull_state_ = -1;
@@ -907,13 +959,10 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
   // Defer the first upload to the first lit draw. Empty views still expose the view count.
   if (!visible || !stats.visible_meshes) bind_lights(visible);
   auto draw = [&](const Mesh& mesh) {
-    if (visible && !mesh.material.unlit) bind_lights(mesh_lights(point_lights_, visible, mesh));
+    if (!deferred && visible && !mesh.material.unlit) bind_lights(mesh_lights(point_lights_, visible, mesh));
     draw_mesh(mesh, stats);
   };
-  // The viewmodel clears world depth. Never trace into its replacement.
-  const bool edges = post && frame_budget_.edges();
-  const bool reflections = post && frame_budget_.reflections() && !camera_.orthographic && viewmodel_.empty();
-  cache_.set_int(u_.ao_out, (want_ao ? 1 : 0) | (reflections ? 2 : 0));
+  cache_.set_int(u_.ao_out, (want_ao ? 1 : 0) | (reflections ? 2 : 0) | (resolve_hdr ? 4 : 0));
   for (Mesh* m : opaque_) draw(*m);
   // Transparent and first-person surfaces are not in the AO depth.
   cache_.set_int(u_.ao_out, 0);
@@ -926,7 +975,9 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     atmosphere.sun_scatter = lighting_.fog_density > 0 ? clamp(lighting_.fog_sun_scatter, 0.0f, 1.0f) : 0.0f;
     // How fogged the far end of the view is: thin fog gives only a thin horizon haze.
     const f32 far_fog = lighting_.fog_density * min_of(camera_.far, 2000.0f);
-    atmosphere.horizon = clamp(lighting_.fog_horizon, 0.0f, 1.0f) * (1 - std::exp(-far_fog * far_fog));
+    atmosphere.horizon = clamp(lighting_.fog_horizon, 0.0f, 1.0f) *
+                         (1 - std::exp(lighting_.fog_height_falloff > 0 ? -far_fog : -far_fog * far_fog));
+    sky_pass_.height_fog_ = lighting_.fog_height_falloff > 0;
     sky_pass_.draw(camera_, aspect, sky_, lighting_.exposure, start / 1000.0, atmosphere);
   }
   active_program_->use();
@@ -959,9 +1010,54 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
     for (Mesh* m : viewmodel_) draw(*m);
   }
   gl::bindVertexArray(0);
-  if (want_ao && viewmodel_.empty()) ao = ao_.compute(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start);
+  if (want_ao && viewmodel_.empty())
+    ao = ao_.compute_scene(bloom_.depth_texture(), width_, height_, projection, params.page_hidden ? 0 : start,
+                           reflections ? bloom_.main_.hdr : 0);
+  const bool direct_display = deferred && !bloom_.glow_on_;
+  if (deferred) {
+    select_program(light_program_);
+    active_program_->use();
+    set_frame_uniforms(vp);
+    bound = ~0u;
+    bind_lights(visible);
+    cache_.set_int(u_.ao_out, ao ? 1 : 0);
+    const auto& g = bloom_.main_;
+    gl::bindFramebuffer(gl::FRAMEBUFFER, direct_display ? 0 : bloom_.lit_.framebuffer);
+    gl::viewport(0, 0, width_, height_);
+    gl::disable(gl::DEPTH_TEST);
+    gl::disable(gl::CULL_FACE);
+    gl::depthMask(0);
+    gl::bindVertexArray(bloom_.vao_);
+    auto sample = [&](const char* name, u32 unit, u32 texture) {
+      gl::activeTexture(gl::TEXTURE0 + unit);
+      gl::bindTexture(gl::TEXTURE_2D, texture);
+      gl::uniform1i(light_program_.location(name), static_cast<i32>(unit));
+    };
+    sample("uBase", 0, g.texture);
+    sample("uEmission", 2, g.hdr);
+    sample("uNormal", 3, g.ao);
+    sample("tDepth", 4, g.depth);
+    sample("tAo", 5, ao ? ao_.texture() : g.depth);
+    gl::uniform1i(light_program_.location("uDirectDisplay"), direct_display ? 1 : 0);
+    if (ao) gl::uniform2f(light_program_.location("uAoScale"), static_cast<f32>(ao_.width()) / width_,
+                          static_cast<f32>(ao_.height()) / height_);
+    gl::activeTexture(gl::TEXTURE0);
+    gl::uniformMatrix4fv(light_program_.location("uView"), view.m, 1);
+    gl::uniform4f(light_program_.location("uProj"), projection.m[0], projection.m[5], projection.m[10], projection.m[14]);
+    gl::drawArrays(gl::TRIANGLES, 0, 3);
+    gl::bindVertexArray(0);
+    if (direct_display) {
+      for (int i = 5; i >= 0; --i) {
+        gl::activeTexture(gl::TEXTURE0 + i);
+        gl::bindTexture(gl::TEXTURE_2D, 0);
+      }
+      gl::depthMask(1);
+      gl::enable(gl::DEPTH_TEST);
+      bound_texture_ = ~0u;
+    }
+  }
   stats.ao = ao;
-  if (post) {
+  if (post && !direct_display) {
     BloomPass::Occlusion occlusion;
     if (ao) {
       occlusion.texture = ao_.texture();
@@ -970,9 +1066,10 @@ bool Renderer::render(const RenderParams& params, RenderStats& stats) {
       occlusion.projection = projection;
     }
     const f32 intensity = std::isfinite(lighting_.env_intensity) ? lighting_.env_intensity : 0.9f;
-    const BloomPass::Reflection environment{projection, {view.m[8], view.m[9], view.m[10]},
+    const BloomPass::Reflection environment{projection, view,
       lighting_.env_zenith * intensity, lighting_.env_horizon * intensity, lighting_.env_ground * intensity};
-    bloom_.end_scene(lighting_.exposure, ao ? &occlusion : nullptr, edges, reflections ? &environment : nullptr);
+    bloom_.end_scene(lighting_.exposure, ao && !deferred ? &occlusion : nullptr, edges, reflections ? &environment : nullptr,
+                     ao && ao_.gathered_ ? ao_.b_.bounce : 0, resolve_hdr, deferred);
     gl::enable(gl::DEPTH_TEST);
     gl::viewport(rect.x, rect.y, rect.width, rect.height);
     bound_texture_ = ~0u;
@@ -1021,11 +1118,14 @@ void Renderer::context_lost() {
   if (shadow_) shadow_->destroy(true);
   shadow_.reset();
   shadow_key_valid_ = false;
+  sun_volume_.destroy(true);
   sky_pass_.destroy(true);
   bloom_.destroy(true);
   ao_.destroy(true);
   program_.destroy(true);
   compact_program_.destroy(true);
+  geometry_program_.destroy(true);
+  light_program_.destroy(true);
 }
 
 bool Renderer::context_restored() {
@@ -1035,11 +1135,14 @@ bool Renderer::context_restored() {
   if (!init_gpu()) {
     if (shadow_) shadow_->destroy(false);
     shadow_.reset();
+    sun_volume_.destroy(false);
     sky_pass_.destroy(false);
     bloom_.destroy(false);
     ao_.destroy(false);
     program_.destroy(false);
     compact_program_.destroy(false);
+    geometry_program_.destroy(false);
+    light_program_.destroy(false);
     return false;
   }
   lost_ = false;

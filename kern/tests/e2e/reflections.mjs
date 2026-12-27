@@ -28,9 +28,9 @@ try {
       quad("right", [.25,0,.2, 2,0,.2, 2,0,2.6, .25,0,2.6], [0,-1,0], {emissive:b});
     };
     const red = [.72,.01,.01], blue = [.01,.07,.72];
-    const sample = (quality, roughness, pageHidden = true) => {
+    const sample = (quality, roughness, pageHidden = true, normal = [0,0,1]) => {
       r.setAmbientOcclusion({enabled:quality !== "off", quality});
-      quad("floor", [-12,-5,0, 12,-5,0, 12,3,0, -12,3,0], [0,0,1], {color:[.92,.92,.92,1], metalness:1, roughness});
+      quad("floor", [-12,-5,0, 12,-5,0, 12,3,0, -12,3,0], normal, {color:[.92,.92,.92,1], metalness:1, roughness});
       // Pixel readbacks stall the test device. Exclude these samples from
       // adaptation, which has a separate deterministic timing test.
       const stats = r.render({pageHidden}), gl = r.gl;
@@ -50,6 +50,10 @@ try {
       checks[q] = warm(px(140,120)) && cool(px(260,120)) && dark(px(200,40)) &&
         warm(px(140,40)) && cool(px(260,40));
     }
+    // Geometry and depth do not move. Only the shading normal changes.
+    const level = sample("medium", .15);
+    const tilted = sample("medium", .15, true, [.6,0,.8]);
+    checks.normal = warm(level(165,40)) && cool(tilted(165,40)) && dark(tilted(135,40));
     const matte = sample("high", .95);
     checks.matte = dark(matte(140,40)) && dark(matte(260,40));
     panels(blue,red);

@@ -26,12 +26,15 @@ void main() {
 constexpr const char* kMain = R"GLSL(#version 300 es
 precision highp float;
 precision highp sampler2D;
+uniform sampler2D tRadiance;
 uniform sampler2D tDepth;   // hardware depth of the scene, full resolution
 uniform vec2 uFullSize, uAoSize;
 uniform vec4 uProj;         // P[0][0], P[1][1], P[2][2], P[3][2] of the GL perspective matrix
 uniform float uRadius, uPower;
 uniform int uSlices, uSteps;
-out vec4 o;
+uniform bool uGather;
+layout(location=0) out vec4 o;
+layout(location=1) out vec4 light;
 const float PI = 3.14159265358979, HALF_PI = 1.57079632679490;
 
 float viewDepth(float d) { return uProj.w / ((d * 2.0 - 1.0) + uProj.z); }
@@ -51,6 +54,7 @@ float bayer(ivec2 p) {
 }
 
 void main() {
+  light = vec4(0.0);
   // Every second depth pixel at half resolution, including the last pixel of an odd extent.
   float stride = uAoSize.x < uFullSize.x ? 2.0 : 1.0;
   vec2 pixel = floor(gl_FragCoord.xy) * stride;
@@ -85,6 +89,7 @@ void main() {
   float stepNoise = fract((bayer(pix.yx) + 0.5) / 16.0 + 0.3125);
 
   ivec2 room = last - home;
+  vec3 incoming = vec3(0.0);
   float visibility = 0.0, openVisibility = 0.0;
   for (int slice = 0; slice < uSlices; ++slice) {
     float phi = (float(slice) + sliceNoise) / float(uSlices) * PI;
@@ -100,6 +105,7 @@ void main() {
     float sinN = sin(n);
     float low0 = -sinN, low1 = sinN;
     float hc0 = low0, hc1 = low1;
+    ivec2 hit0 = home, hit1 = home;
     for (int s = 0; s < uSteps; ++s) {
       float sn = fract(stepNoise + float(slice + s * uSteps) * 0.6180339887);
       float t = (float(s) + sn) / float(uSteps);
@@ -116,8 +122,8 @@ void main() {
       float inv0 = inversesqrt(max(l0, 1e-10)), inv1 = inversesqrt(max(l1, 1e-10));
       float c0 = mix(low0, dot(d0, V) * inv0, clamp(l0 * inv0 * falloffMul + falloffAdd, 0.0, 1.0));
       float c1 = mix(low1, dot(d1, V) * inv1, clamp(l1 * inv1 * falloffMul + falloffAdd, 0.0, 1.0));
-      if (a == delta) hc0 = max(hc0, c0);
-      if (b == -delta) hc1 = max(hc1, c1);
+      if (a == delta && c0 > hc0) { hc0 = c0; hit0 = home + a; }
+      if (b == -delta && c1 > hc1) { hc1 = c1; hit1 = home + b; }
     }
     float h0 = -fastAcos(clamp(hc1, -1.0, 1.0)), h1 = fastAcos(clamp(hc0, -1.0, 1.0));
     h0 = n + clamp(h0 - n, -HALF_PI, HALF_PI);
@@ -127,8 +133,22 @@ void main() {
     visibility += projLen * (arc0 + arc1);
     // Divide by the integral of the same slices with open horizons (n +/- pi/2).
     // This removes rotation-dependent darkening of clear surfaces at low sample counts.
-    openVisibility += projLen * (cosN + n * sinN);
+    float openArc = cosN + n * sinN;
+    openVisibility += projLen * openArc;
+    // The part removed from either side of the open arc subtends the
+    // horizon sample. Gather its outgoing radiance, not that of the sky
+    // or a point behind it. Clamp isolated specular peaks before filtering.
+    if (uGather) {
+      float left = 0.5 * (openArc + HALF_PI * sinN);
+      float right = openArc - left;
+      if (hit0 != home && left > arc1)
+        incoming += min(texelFetch(tRadiance, hit0, 0).rgb, vec3(4.0)) * (projLen * (left - arc1));
+      if (hit1 != home && right > arc0)
+        incoming += min(texelFetch(tRadiance, hit1, 0).rgb, vec3(4.0)) * (projLen * (right - arc0));
+    }
   }
+  // Square-root encoding preserves dim colours in the auxiliary RGBA8 target.
+  if (uGather) light = vec4(sqrt(max(incoming, vec3(0.0)) / max(openVisibility, 1e-5)) * 0.5, 1.0);
   visibility = pow(clamp(visibility / max(openVisibility, 1e-5), 0.0, 1.0), uPower);
   o = vec4(max(visibility, 0.03), w, 0.0, 1.0);
 }
@@ -138,20 +158,30 @@ void main() {
 constexpr const char* kDenoise = R"GLSL(#version 300 es
 precision highp float;
 precision highp sampler2D;  // (visibility, view depth in metres): lowp, the GLSL ES default, is 8 bit within +-2
-uniform sampler2D tAo;
-out vec4 o;
+uniform sampler2D tAo, tLight;
+uniform bool uGather;
+layout(location=0) out vec4 o;
+layout(location=1) out vec4 light;
 void main() {
+  light = vec4(0.0);
+  vec3 radiance = vec3(0.0);
   ivec2 c = ivec2(gl_FragCoord.xy), last = textureSize(tAo, 0) - 1;
   vec2 centre = texelFetch(tAo, c, 0).rg;
   if (centre.g > 60000.0) { o = vec4(1.0, centre.g, 0.0, 1.0); return; }
   float tolerance = centre.g * 0.04 + 0.05, sum = 0.0, weights = 0.0;
   for (int y = -2; y < 2; ++y)
     for (int x = -2; x < 2; ++x) {
-      vec2 s = texelFetch(tAo, clamp(c + ivec2(x, y), ivec2(0), last), 0).rg;
+      ivec2 sampleAt = clamp(c + ivec2(x, y), ivec2(0), last);
+      vec2 s = texelFetch(tAo, sampleAt, 0).rg;
       float wt = max(0.0, 1.0 - abs(s.g - centre.g) / tolerance);
+      if (uGather) {
+        vec3 encoded = texelFetch(tLight, sampleAt, 0).rgb;
+        radiance += encoded * encoded * wt;
+      }
       sum += s.r * wt;
       weights += wt;
     }
+  if (uGather) light = vec4(sqrt(radiance / max(weights, 1e-4)), 1.0);
   o = vec4(weights > 1e-4 ? sum / weights : centre.r, centre.g, 0.0, 1.0);
 }
 )GLSL";
@@ -184,6 +214,10 @@ bool AmbientOcclusionPass::init_programs() {
     log(LogLevel::warn, "ambient occlusion disabled: %s", last_error());
     return false;
   }
+  m_hdr_ = main_.location("tRadiance");
+  m_gather_ = main_.location("uGather");
+  d_light_ = denoise_.location("tLight");
+  d_gather_ = denoise_.location("uGather");
   m_depth_ = main_.location("tDepth");
   m_full_ = main_.location("uFullSize");
   m_ao_size_ = main_.location("uAoSize");
@@ -200,6 +234,7 @@ bool AmbientOcclusionPass::init_programs() {
 
 void AmbientOcclusionPass::free_targets() {
   for (Target* t : {&a_, &b_}) {
+    if (t->bounce) gl::deleteTexture(t->bounce);
     if (t->texture) gl::deleteTexture(t->texture);
     if (t->framebuffer) gl::deleteFramebuffer(t->framebuffer);
     *t = Target{};
@@ -236,17 +271,51 @@ bool AmbientOcclusionPass::resize(i32 w, i32 h) {
 }
 
 bool AmbientOcclusionPass::compute(u32 depth, i32 width, i32 height, const Mat4& projection, f64 now) {
+  return compute_scene(depth, width, height, projection, now, 0);
+}
+
+// Lazy sidecars. Keep the public RG16F visibility/depth pair and reuse
+// the two existing raster passes, resolutions and bilateral weights.
+bool AmbientOcclusionPass::attach_bounce() {
+  if (!bounce_supported_) return false;
+  if (b_.bounce) return true;
+  for (Target* t : {&a_, &b_}) {
+    t->bounce = gl::createTexture();
+    gl::bindTexture(gl::TEXTURE_2D, t->bounce);
+    gl::texImage2D(gl::TEXTURE_2D, 0, gl::RGBA8, t->w, t->h, gl::RGBA, gl::UNSIGNED_BYTE, nullptr, 0);
+    gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST);
+    gl::texParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST);
+    gl::bindFramebuffer(gl::FRAMEBUFFER, t->framebuffer);
+    gl::framebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, t->bounce, 0);
+    if (!t->bounce || gl::checkFramebufferStatus(gl::FRAMEBUFFER) != gl::FRAMEBUFFER_COMPLETE) {
+      for (Target* u : {&a_, &b_}) {
+        gl::bindFramebuffer(gl::FRAMEBUFFER, u->framebuffer);
+        gl::framebufferTexture2D(gl::FRAMEBUFFER, gl::COLOR_ATTACHMENT1, gl::TEXTURE_2D, 0, 0);
+        if (u->bounce) gl::deleteTexture(u->bounce);
+        u->bounce = 0;
+      }
+      bounce_supported_ = false;
+      return false;
+    }
+  }
+  return true;
+}
+
+bool AmbientOcclusionPass::compute_scene(u32 depth, i32 width, i32 height, const Mat4& projection, f64 now, u32 hdr) {
+  gathered_ = false;
   if (!options_.enabled || !(options_.radius > 0) || !supported_ || !depth || width < 4 || height < 4) return false;
   if (!initialised_ && !init_programs()) return false;
 
   // Conservative hysteresis: shed a step after 3.5 s of overload. Restore
   // one after 10 s of sustained headroom, never beyond the selected profile.
   const f64 dt = now - last_frame_at_;
-  if (!options_.adaptive || last_frame_at_ <= 0 || dt <= 0 || dt >= 200) {
+  if (!options_.adaptive || last_frame_at_ <= 0 || dt <= 0 || dt > 1000) {
     frame_avg_ = 16;
     slow_since_ = 0;
   } else {
-    frame_avg_ += (dt - frame_avg_) * 0.05;
+    // A very slow sequence still counts. Limit the effect of a single
+    // stall, and use the same pause boundary as the frame controller.
+    frame_avg_ += (min_of(dt, 100.0) - frame_avg_) * 0.05;
     const bool lower = frame_avg_ > kSlowFrameMs && (quality_ != AoQuality::low || !half_);
     const bool raise = frame_avg_ < 18 && (quality_ != options_.quality || half_ != options_.half_resolution);
     // Sign records which direction we are timing. A switch starts a new window.
@@ -270,6 +339,9 @@ bool AmbientOcclusionPass::compute(u32 depth, i32 width, i32 height, const Mat4&
   full_w_ = width;
   full_h_ = height;
   const i32 q = static_cast<i32>(quality_);
+  gl::activeTexture(gl::TEXTURE0);
+  gathered_ = hdr && q > 0 && attach_bounce();
+  const u32 buffers[] = {gl::COLOR_ATTACHMENT0, gl::COLOR_ATTACHMENT1};
 
   gl::disable(gl::DEPTH_TEST);
   gl::disable(gl::BLEND);
@@ -280,9 +352,14 @@ bool AmbientOcclusionPass::compute(u32 depth, i32 width, i32 height, const Mat4&
   gl::viewport(0, 0, w, h);
 
   gl::bindFramebuffer(gl::FRAMEBUFFER, a_.framebuffer);
+  gl::drawBuffers(buffers, gathered_ ? 2 : 1);
+  gl::activeTexture(gl::TEXTURE0 + 7);
+  gl::bindTexture(gl::TEXTURE_2D, gathered_ ? hdr : depth);
   gl::activeTexture(gl::TEXTURE0);
   gl::bindTexture(gl::TEXTURE_2D, depth);
   main_.use();
+  gl::uniform1i(m_hdr_, 7);
+  gl::uniform1i(m_gather_, gathered_ ? 1 : 0);
   gl::uniform1i(m_depth_, 0);
   gl::uniform2f(m_full_, static_cast<f32>(width), static_cast<f32>(height));
   gl::uniform2f(m_ao_size_, static_cast<f32>(w), static_cast<f32>(h));
@@ -294,11 +371,20 @@ bool AmbientOcclusionPass::compute(u32 depth, i32 width, i32 height, const Mat4&
   gl::drawArrays(gl::TRIANGLES, 0, 3);
 
   gl::bindFramebuffer(gl::FRAMEBUFFER, b_.framebuffer);
+  gl::drawBuffers(buffers, gathered_ ? 2 : 1);
+  gl::activeTexture(gl::TEXTURE0 + 7);
+  gl::bindTexture(gl::TEXTURE_2D, gathered_ ? a_.bounce : depth);
+  gl::activeTexture(gl::TEXTURE0);
   gl::bindTexture(gl::TEXTURE_2D, a_.texture);
   denoise_.use();
+  gl::uniform1i(d_light_, 7);
+  gl::uniform1i(d_gather_, gathered_ ? 1 : 0);
   gl::uniform1i(d_src_, 0);
   gl::drawArrays(gl::TRIANGLES, 0, 3);
 
+  gl::activeTexture(gl::TEXTURE0 + 7);
+  gl::bindTexture(gl::TEXTURE_2D, 0);
+  gl::activeTexture(gl::TEXTURE0);
   gl::bindTexture(gl::TEXTURE_2D, 0);
   gl::bindVertexArray(0);
   gl::bindFramebuffer(gl::FRAMEBUFFER, 0);
@@ -307,6 +393,7 @@ bool AmbientOcclusionPass::compute(u32 depth, i32 width, i32 height, const Mat4&
 }
 
 void AmbientOcclusionPass::destroy(bool contextLost) {
+  bounce_supported_ = true;
   if (!contextLost) {
     free_targets();
     if (vao_) gl::deleteVertexArray(vao_);

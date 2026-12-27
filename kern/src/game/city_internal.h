@@ -2,7 +2,7 @@
 #pragma once
 #include "kern/game/geometry.h"
 
-namespace kern { struct PickHit; }
+namespace kern { struct PickHit; class Renderer; }
 namespace kern::game {
 class GameWorld;
 
@@ -22,6 +22,8 @@ struct CityRenderGeometry : CityGeometry {
   std::vector<u32> tree_parts;  // one per remaining instance, shared by trunk and crown
 };
 
+u32 make_leaf_texture(Renderer& renderer);
+void build_foliage(CityRenderGeometry& geo);
 bool build_city_render(const CityComponent& city, CityRenderGeometry& out);
 std::vector<CityBatch> city_batches(const CityComponent& city, CityRenderGeometry& geo);
 

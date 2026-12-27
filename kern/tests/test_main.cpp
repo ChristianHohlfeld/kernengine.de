@@ -479,6 +479,11 @@ TEST(renderer_light_ranges_and_targets) {
   CHECK(r.render({}, stats) && g_gl.textures_created == resources);
   r.set_ambient_occlusion(AoOptions{});
   CHECK(r.render({}, stats) && stats.ao && g_gl.scene_buffers == 3);
+  CHECK(g_gl.ao_buffers == 2);
+  AoOptions low;
+  low.quality = AoQuality::low;
+  r.set_ambient_occlusion(low);
+  CHECK(r.render({}, stats) && stats.ao && g_gl.scene_buffers == 3 && g_gl.ao_buffers == 1);
   CHECK(r.ambient_occlusion().width() == 257 && r.ambient_occlusion().height() == 129);
   r.set_ambient_occlusion_radius(0);
   CHECK(r.render({}, stats) && !stats.ao && g_gl.scene_buffers == 2);
@@ -597,6 +602,8 @@ TEST(renderer_adaptive_post) {
   CHECK(frames(1, 40) && g_gl.draws == draws + 1);
   CHECK(frames(200, 16) && bloom.state() == BloomState::disabled_slow_device);
   CHECK(frames(500, 16) && bloom.state() == BloomState::active);
+  CHECK(frames(10, 1250) && bloom.state() == BloomState::active);
+  CHECK(frames(24, 250) && bloom.state() == BloomState::disabled_slow_device);
   BloomOptions forced;
   forced.forced = true;
   bloom.configure(forced);
@@ -624,6 +631,8 @@ TEST(renderer_adaptive_post) {
   CHECK(run(240, 40) && ao.quality() == AoQuality::low && ao.half_resolution());
   CHECK(run(150, 16) && ao.quality() == AoQuality::low);
   CHECK(run(1400, 16) && ao.quality() == AoQuality::medium && !ao.half_resolution());
+  CHECK(run(10, 1250) && ao.quality() == AoQuality::medium);
+  CHECK(run(24, 250) && ao.quality() == AoQuality::low);
   settings.adaptive = false;
   ao.configure(settings);
   CHECK(run(300, 40) && ao.quality() == AoQuality::medium && !ao.half_resolution());

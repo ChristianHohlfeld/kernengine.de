@@ -1,4 +1,4 @@
-#include "kern/gfx/passes.h"
+#include "kern/gfx/renderer.h"
 
 namespace kern {
 
@@ -7,6 +7,12 @@ namespace {
 constexpr const char* kShadowVertex = R"GLSL(#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPosition;
+#ifdef KERN_SHADOW_MASK
+layout(location=3) in vec2 aUV;
+layout(location=8) in vec4 iTint;
+out vec2 vUV;
+out float vOpacity;
+#endif
 layout(location=4) in vec4 iModel0;
 layout(location=5) in vec4 iModel1;
 layout(location=6) in vec4 iModel2;
@@ -16,6 +22,10 @@ layout(location=13) in vec4 aWeights;
 uniform mat4 uLightViewProjection, uBones[32];
 uniform int uSkinned;
 void main() {
+#ifdef KERN_SHADOW_MASK
+  vUV = aUV;
+  vOpacity = iTint.a;
+#endif
   vec4 p = vec4(aPosition, 1.0);
   if (uSkinned == 1) {
     mat4 b = aWeights.x * uBones[int(aJoints.x)] + aWeights.y * uBones[int(aJoints.y)]
@@ -27,6 +37,18 @@ void main() {
 )GLSL";
 
 constexpr const char* kShadowFragment = "#version 300 es\nprecision mediump float;\nvoid main() {}\n";
+
+constexpr const char* kMaskFragment = R"GLSL(#version 300 es
+precision highp float;
+in vec2 vUV;
+in float vOpacity;
+uniform sampler2D uTexture;
+uniform vec3 uAlpha; // opacity, cutoff, texture enabled
+void main() {
+  float coverage = uAlpha.z > 0.0 ? texture(uTexture, vUV).a : 1.0;
+  if (clamp(vOpacity * uAlpha.x * coverage, 0.0, 1.0) < uAlpha.y) discard;
+}
+)GLSL";
 
 struct LightBasis { Vec3 dir, right, up; };
 
@@ -47,6 +69,18 @@ bool SunShadowMap::init(const ShadowOptions& o) {
   if (!(o.extent >= 10 && o.extent <= 2000) || !(o.bias >= 0 && o.bias < 0.04f)) return fail("invalid sun shadow options");
   options_ = o;
   if (!program_.build(kShadowVertex, kShadowFragment, "sun shadow")) return false;
+  // Keep the opaque depth-only program free of texture fetches and discard.
+  std::string vertex = kShadowVertex;
+  vertex.insert(vertex.find('\n') + 1, "#define KERN_SHADOW_MASK\n");
+  if (!mask_.build(vertex, kMaskFragment, "alpha-tested sun shadow")) {
+    program_.destroy(false);
+    return false;
+  }
+  mask_matrix_ = mask_.location("uLightViewProjection");
+  mask_bones_ = mask_.location("uBones[0]");
+  mask_skinned_ = mask_.location("uSkinned");
+  mask_texture_ = mask_.location("uTexture");
+  mask_alpha_ = mask_.location("uAlpha");
   u_matrix_ = program_.location("uLightViewProjection");
   u_bones_ = program_.location("uBones[0]");
   u_skinned_ = program_.location("uSkinned");
@@ -82,6 +116,7 @@ void SunShadowMap::destroy(bool contextLost) {
     if (depth_) gl::deleteTexture(depth_);
   }
   program_.destroy(contextLost);
+  mask_.destroy(contextLost);
   fbo_ = depth_ = 0;
 }
 
@@ -101,6 +136,10 @@ u64 SunShadowMap::focus_key(Vec3 focus, Vec3 sun, f32 extent) {
 }
 
 u32 SunShadowMap::draw(Span<Mesh* const> meshes, Vec3 focus, Vec3 sun, u32 layers, f32 extent) {
+  return draw_scene(meshes, focus, sun, layers, extent, nullptr);
+}
+
+u32 SunShadowMap::draw_scene(Span<Mesh* const> meshes, Vec3 focus, Vec3 sun, u32 layers, f32 extent, const Renderer* renderer) {
   focus_key(focus, sun, extent);
   const LightBasis b = light_basis(sun);
   const f32 e = extent_;
@@ -123,14 +162,36 @@ u32 SunShadowMap::draw(Span<Mesh* const> meshes, Vec3 focus, Vec3 sun, u32 layer
   gl::polygonOffset(2, 3);
   program_.use();
   gl::uniformMatrix4fv(u_matrix_, matrix_.m, 1);
+  bool masked = false;
+  u32 bound = ~0u;
   u32 draws = 0;
   i32 skinned_state = -1, cull_state = -1;
   for (Mesh* m : meshes) {
     if (!m->visible || !m->gpu.vao || !m->material.casts_shadow() || !(m->layers & layers)) continue;
     if (!m->skinned() && !frustum.sphere_visible(m->world_bounds)) continue;
+    const bool cutout = m->material.alpha == AlphaMode::mask;
+    // A standalone map has no registry from which to resolve texture IDs.
+    if (cutout && m->texture && !renderer) continue;
+    if (masked != cutout) {
+      masked = cutout;
+      skinned_state = -1;
+      if (masked) {
+        mask_.use();
+        gl::uniformMatrix4fv(mask_matrix_, matrix_.m, 1);
+        gl::uniform1i(mask_texture_, 0);
+        gl::activeTexture(gl::TEXTURE0);
+      } else {
+        program_.use();
+      }
+    }
+    if (masked) {
+      const u32 texture = renderer ? renderer->texture_handle(m->texture) : 0;
+      if (texture != bound) { gl::bindTexture(gl::TEXTURE_2D, texture); bound = texture; }
+      gl::uniform3f(mask_alpha_, m->material.color.w, m->material.alpha_cutoff, texture ? 1.0f : 0.0f);
+    }
     const i32 skinned = m->skinned() ? 1 : 0;
-    if (skinned != skinned_state) { gl::uniform1i(u_skinned_, skinned); skinned_state = skinned; }
-    if (skinned) gl::uniformMatrix4fv(u_bones_, m->bones.data(), static_cast<i32>(m->bones.size() / 16));
+    if (skinned != skinned_state) { gl::uniform1i(masked ? mask_skinned_ : u_skinned_, skinned); skinned_state = skinned; }
+    if (skinned) gl::uniformMatrix4fv(masked ? mask_bones_ : u_bones_, m->bones.data(), static_cast<i32>(m->bones.size() / 16));
     const i32 cull = m->cull_mode();
     if (cull != cull_state) { apply_cull_mode(cull); cull_state = cull; }
     gl::bindVertexArray(m->gpu.vao);
@@ -140,6 +201,7 @@ u32 SunShadowMap::draw(Span<Mesh* const> meshes, Vec3 focus, Vec3 sun, u32 layer
       gl::drawArraysInstanced(gl::TRIANGLES, 0, static_cast<i32>(m->vertex_count()), static_cast<i32>(m->instance_count));
     ++draws;
   }
+  if (bound != ~0u) gl::bindTexture(gl::TEXTURE_2D, 0);
   gl::bindVertexArray(0);
   gl::disable(gl::CULL_FACE);
   gl::disable(gl::POLYGON_OFFSET_FILL);
