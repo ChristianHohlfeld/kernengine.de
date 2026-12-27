@@ -1,0 +1,13 @@
+Netz standup, Runde 2000 (Lauf 2e3a6e38-1334-5761-bbfb-ecbb56c706da), geprüft auf mag 2026-12-27 15:58 UTC
+Trainer 58867ef93ad4bce5c9de711102159a39458032b0: kern_lehrer --eval n.onnx --task standup --profil /opt/kern-lehrer/kern/servos/hd1910-chris.json
+
+n.onnx (clean robot, one 6 s episode from each start, every command at zero; up: trunk at 0.10 m or higher, tilted 15 degrees or less, to the end)
+  front    up after 0.3 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 11.0 rad/s)
+  back     up after 0.6 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 11.6 rad/s)
+  sitting  up after 0.2 s  (trunk 0.116 m, tilt 0 deg at the end; fastest turn 2.9 rad/s)
+  standing up after 0.0 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 0.1 rad/s)
+  side     up after 0.6 s  (trunk 0.116 m, tilt 1 deg at the end; fastest turn 9.9 rad/s)
+n.onnx (randomised as in training at its end: build, servos, sensors, pushes; its own starts, every command at zero; 64 episodes of 6 s; servos hd1910-chris)
+  up 64 of 64: front 16 of 16, back 28 of 28, sitting 12 of 12, standing 8 of 8
+  head on the floor again after it had been up: 1 of 64
+verdict: PASS (up from front, back, sitting, standing and side; up in 64 of 64 varied episodes)
