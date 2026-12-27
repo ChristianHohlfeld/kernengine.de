@@ -273,7 +273,9 @@ Roboters auf einmal (`game::walker_policy_of`, Tabelle `kRobotNetworks` in `kern
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
    **Der schwere Kopf** (27.12.2026; Chris: „der Kopf ist wesentlich schwerer … haut sie auf den Hinterkopf“): Gewicht und
    Schwerpunkt des Kopfes stehen im Profil (`robotHead`, `robotHeadForward`, `robotHeadUp`); bis er gemessen ist, zieht das
-   Training sie je Ente (`robotHeadSpread`, `robotHeadPlace`). Seine Ente ist `kern/servos/hd1910-chris.json`. Das eingebaute
+   Training sie je Ente (`robotHeadSpread`, `robotHeadPlace`), der Schwerpunkt um 5 mm hinter dem des Modells (Chris:
+   „leicht Richtung Hinterkopf“). Seine Ente ist `kern/servos/hd1910-chris.json`; dass `kern_lehrer` den Schwerpunkt aus
+   der Datei nimmt, prüft `kern/tests/lehrer_profil_test.py` (vorher zählte er nur von der Kommandozeile). Das eingebaute
    velstand und der Läufer fallen mit so einem Kopf, der Aufsteher der Gangart alpha steht auf (`kern/docs/eigene-ente.md`,
    Schritt 6). mag trainiert dafür Laufen, dann Aufstehen (`mag-auftrag.json`). Als Nächstes: die gemessenen Zahlen in sein
    Profil (die Stufen dann mit dem Lauf weiter statt `startFrom`), der fertige Läufer auf die Ente; danach velstand, sobald

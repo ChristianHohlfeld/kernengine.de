@@ -57,7 +57,8 @@ std::vector<u8> read_file(const std::string& path) {
 
 void act_ppo(void* user, const f32* o, f32* a) { static_cast<const Ppo*>(user)->act(o, a); }
 
-bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass, f32 robot_toes, f32 robot_head, f32 head_forward, f32 head_up) {
+bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass, f32 robot_toes, f32 robot_head, std::optional<f32> head_forward,
+                  std::optional<f32> head_up) {
   p = game::xl330_profile();
   if (!path.empty() && !game::servo_profile_named(path, p)) {  // (a servo Kern knows by name: "xl330", "hd1910" - or a file)
     const std::vector<u8> bytes = read_file(path);
@@ -83,12 +84,12 @@ bool load_profile(const std::string& path, game::ServoProfile& p, f32 robot_mass
       return false;
     }
   }
-  if (std::fabs(head_forward) > 0.06f || std::fabs(head_up) > 0.06f) {
+  if (std::fabs(head_forward.value_or(0)) > 0.06f || std::fabs(head_up.value_or(0)) > 0.06f) {
     std::fprintf(stderr, "--kopf-vor, --kopf-hoch: millimetres from the model's head, at most 60\n");
     return false;
   }
-  p.robot_head_forward = head_forward;
-  p.robot_head_up = head_up;
+  if (head_forward) p.robot_head_forward = *head_forward;   // (not given: where the profile has it)
+  if (head_up) p.robot_head_up = *head_up;
   if (robot_toes > 0) {
     p.robot_toes = robot_toes;
     std::string why;

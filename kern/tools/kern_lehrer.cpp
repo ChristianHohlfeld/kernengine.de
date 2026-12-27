@@ -136,7 +136,7 @@ int trace(const Options& o) {
   }
   DuckEnv env(std::move(task), 1000 + o.seed, game::kWalkerSubsteps);
   if (kontakte == "mujoco") env.use_cpu_mujoco_contacts();
-  if (!o.profile.empty() || o.robot_mass > 0 || o.robot_toes > 0 || o.robot_head > 0 || o.head_forward != 0 || o.head_up != 0) {  // (--profil, --masse, --zehen: a network trained for another robot, on that one)
+  if (!o.profile.empty() || o.robot_mass > 0 || o.robot_toes > 0 || o.robot_head > 0 || o.head_forward || o.head_up) {  // (--profil, --masse, --zehen: a network trained for another robot, on that one)
     if (!load_profile(o.profile, env.servo, o.robot_mass, o.robot_toes, o.robot_head, o.head_forward, o.head_up)) return 1;
   }
   env.task().randomize = o.randomized != 0;

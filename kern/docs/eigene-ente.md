@@ -144,9 +144,10 @@ noch nicht.
 | 380 g | 15 von 32 Stürzen |
 | 410 g | 21 von 32 Stürzen, kommt nicht hoch |
 
-Das reine Aufsteh-Netz (`standup_hd1910`, Gangart alpha) trägt mehr: mit 320 bis 400 g, der Schwerpunkt um 10 mm gestreut, steht
-es in 63 von 64 Episoden auf, auch wenn das ganze Gewicht 5 oder 8 mm weiter hinten sitzt; mit 400 g und 15 mm höher in 32 von 64.
-Der Läufer derselben Gangart fällt mit so einem Kopf in 13 von 32. „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
+Das reine Aufsteh-Netz (`standup_hd1910`, Gangart alpha) trägt mehr: mit 320 bis 400 g, der Schwerpunkt um 5 mm
+hinter und 5 mm über dem des Modells, je Richtung um 10 mm gestreut (`hd1910-chris`), steht es in 62 von 64 Episoden auf; mit
+400 g und 15 mm höher in 32 von 64, dazu 15 mm weiter hinten in 40 von 64. Der Läufer derselben Gangart fällt auf dieser Ente
+in 14 von 32. „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
 und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).
 
 Das Gesamtgewicht verzeiht mehr: Das eingebaute velstand besteht von 0,75 bis 0,90 kg, bei 1,00 kg nicht (docs/walker.md).

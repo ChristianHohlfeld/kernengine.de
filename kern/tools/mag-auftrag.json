@@ -40,7 +40,7 @@
       "initStd": 0.2,
       "endAfterPasses": 3,
       "endNotBefore": 1500,
-      "note": "27.12.2026: Chris' gebaute Ente hat einen schwereren Kopf als das Modell (295 g mit Hals und Schnabel) und schlägt beim Aufstehen auf den Hinterkopf. Ihr Profil ist kern/servos/hd1910-chris.json: 0,782 kg, Kopf 0,36 kg; bis er gewogen ist, zieht das Training je Ente 0,32 bis 0,40 kg und seinen Schwerpunkt auf +-10 mm um 5 mm über dem des Modells (robotHeadSpread, robotHeadPlace). Gemessen auf dieser Ente (kern_lehrer --eval): der eingebaute Läufer fällt in 13 von 32 Episoden. Gezählt wird ab Runde 1500, wenn die Lehrpläne des Laufrezepts durch sind (velocity_task.h). Mit den gemessenen Zahlen wird diese Stufe eine neue und geht von diesem Lauf weiter (dann ohne startFrom)."
+      "note": "27.12.2026: Chris' gebaute Ente hat einen schwereren Kopf als das Modell (295 g mit Hals und Schnabel) und schlägt beim Aufstehen auf den Hinterkopf. Ihr Profil ist kern/servos/hd1910-chris.json: 0,782 kg, Kopf 0,36 kg; bis er gewogen ist, zieht das Training je Ente 0,32 bis 0,40 kg und seinen Schwerpunkt auf +-10 mm um 5 mm über und 5 mm hinter dem des Modells (Chris: vermutlich leicht Richtung Hinterkopf; robotHeadForward, robotHeadUp, robotHeadSpread, robotHeadPlace). Gemessen auf dieser Ente (kern_lehrer --eval): der eingebaute Läufer fällt in 14 von 32 Episoden. Gezählt wird ab Runde 1500, wenn die Lehrpläne des Laufrezepts durch sind (velocity_task.h). Mit den gemessenen Zahlen wird diese Stufe eine neue und geht von diesem Lauf weiter (dann ohne startFrom)."
     },
     {
       "name": "Aufstehen für Chris' gebaute Micro Duck mit schwerem Kopf (4096 Enten; beginnt als der eingebaute HD-1910-Aufsteher; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 8000 Runden)",
@@ -54,7 +54,7 @@
       "initStd": 0.2,
       "endAfterPasses": 3,
       "endNotBefore": 4000,
-      "note": "27.12.2026: Chris' gebaute Ente hat einen schwereren Kopf als das Modell (295 g mit Hals und Schnabel) und schlägt beim Aufstehen auf den Hinterkopf. Ihr Profil ist kern/servos/hd1910-chris.json: 0,782 kg, Kopf 0,36 kg; bis er gewogen ist, zieht das Training je Ente 0,32 bis 0,40 kg und seinen Schwerpunkt auf +-10 mm um 5 mm über dem des Modells (robotHeadSpread, robotHeadPlace). Gemessen auf dieser Ente (kern_lehrer --eval): der eingebaute Aufsteher besteht (63 von 64; Pollens alpha_stand 58 von 64), am Rand des Bereichs nicht (0,40 kg und 15 mm höher: 32 von 64). Diese Stufe macht ihn dort sicher; sie kommt nach dem Laufen, das heute fehlt."
+      "note": "27.12.2026: Chris' gebaute Ente hat einen schwereren Kopf als das Modell (295 g mit Hals und Schnabel) und schlägt beim Aufstehen auf den Hinterkopf. Ihr Profil ist kern/servos/hd1910-chris.json: 0,782 kg, Kopf 0,36 kg; bis er gewogen ist, zieht das Training je Ente 0,32 bis 0,40 kg und seinen Schwerpunkt auf +-10 mm um 5 mm über und 5 mm hinter dem des Modells (Chris: vermutlich leicht Richtung Hinterkopf; robotHeadForward, robotHeadUp, robotHeadSpread, robotHeadPlace). Gemessen auf dieser Ente (kern_lehrer --eval): der eingebaute Aufsteher besteht (62 von 64), am Rand des Bereichs nicht (0,40 kg und 15 mm höher: 32 von 64). Diese Stufe macht ihn dort sicher; sie kommt nach dem Laufen, das heute fehlt."
     }
   ]
 }

@@ -249,6 +249,8 @@ jobs:
           [ "$id" = "$(git hash-object "$RUNNER_TEMP/kennung.txt")" ]
           echo "KERN_TRAINER_ID=$id" >> "$GITHUB_ENV"
           { echo "Trainer's id: \`$id\`"; echo; echo '```'; cut -c1-160 "$RUNNER_TEMP/kennung.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: A robot's profile is the robot the trainer computes with (kern/tests/lehrer_profil_test.py)
+        run: python3 kern/tests/lehrer_profil_test.py "$RUNNER_TEMP/lehrer/kern_lehrer"
       - name: Install wasi-sdk 25
         run: |
           set -euo pipefail
