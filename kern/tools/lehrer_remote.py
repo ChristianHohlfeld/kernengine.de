@@ -363,7 +363,8 @@ def validate(data, build, workers):
     if servo is not None:
         if not isinstance(servo,str) or (servo not in SERVOS and servo_file(servo) is None):
             raise ValueError("invalid servo")
-        if servo != "xl330":
+        # (a level's motion is for the built duck unless another robot is named - Pollen's too: recipe_for)
+        if servo != "xl330" or task.startswith(("motion:","scenario:")):
             cfg["servo"] = servo
     # A training that ends by its checks: after this many networks in a row that passed mag's check
     # (kern/tools/mag-bericht.sh asks it to end then); its iterations stay the most it may take.

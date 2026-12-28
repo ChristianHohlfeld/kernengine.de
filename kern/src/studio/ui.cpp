@@ -13,6 +13,7 @@
 #include "internal.h"
 #include "project_play.h"
 #include "kern/game/walker.h"
+#include "kern/game/walker_policy.h"
 #include "kern/game/demos.h"
 #include "kern/logic/logic.h"
 #include "kern/studio/studio.h"
@@ -120,6 +121,19 @@ std::string lower(std::string s) {
 
 using game::template_level;   // (the built-in levels: one list, kern/game/demos.h)
 
+/// The networks the level's ducks walk on (kern/policies): the page puts them into the packaged game, which plays without a host.
+json::Value packaged_networks(const game::Level& l) {
+  json::Value out = json::Value::array();
+  std::vector<std::string> listed;
+  for (const game::Actor& a : l.actors)
+    if (a.controller && a.controller->mode == game::ControlMode::walker)
+      for (const std::string& file : game::walker_network_files(a.controller->servos, a.controller->gait))
+        if (std::find(listed.begin(), listed.end(), file) == listed.end()) {
+          listed.push_back(file);
+          out.push(file);
+        }
+  return out;
+}
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -864,10 +878,12 @@ json::Value Studio::submit_dialog(std::string_view name, const json::Value& valu
     if (values["title"].is_string() && !values["title"].as_string().empty()) copy.world.title = values["title"].as_string();
     r.set("text", game::to_text(copy, -1));
     r.set("title", copy.world.title.empty() ? copy.name : copy.world.title);
+    r.set("networks", packaged_networks(copy));
     json::Value a = json::Value::object();
     a.set("action", "packageGame");
     a.set("text", r["text"]);
     a.set("title", r["title"]);
+    a.set("networks", r["networks"]);
     push_ui(std::move(a));
     report("Packaging " + r["title"].as_string());
     return r;
@@ -1975,6 +1991,7 @@ json::Value Studio::run(const json::Value& c) {
     game::Level copy = level_;
     r.set("text", game::to_text(copy, -1));
     r.set("title", copy.world.title.empty() ? copy.name : copy.world.title);
+    r.set("networks", packaged_networks(copy));
     return r;
   }
   if (name == "validate") {

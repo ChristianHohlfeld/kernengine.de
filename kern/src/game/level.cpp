@@ -923,7 +923,7 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       kr.boolean("kernExtras", k.kern_extras);
       if (k.gait != "velstand" && k.gait != "alpha") k.gait = "velstand";
       kr.string("servos", k.servos);
-      if (ServoProfile known; !servo_profile_named(k.servos, known)) kr.fail("servos: \"" + k.servos + "\" is no robot Kern knows (xl330, hd1910, hd1910-b)");
+      if (ServoProfile known; !duck_robot_named(k.servos, known)) kr.fail("servos: \"" + k.servos + "\" is no robot Kern knows (hd1910-heavy, hd1910, hd1910-b, xl330)");
       kr.boolean("rollers", k.rollers);
       kr.number("servoDelay", k.servo_delay, 0, 1);
       kr.number("maxSpeed", k.max_speed, 0, 1000);

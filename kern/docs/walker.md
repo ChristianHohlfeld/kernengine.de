@@ -495,8 +495,8 @@ aus jeder Lage aufrichtet: auf Pollens Ente Pollens eigenes, auf der HD-1910-Ent
 Lehrer ab Pollens Netz für sie weitertrainierte (`kern/policies/standup_hd1910.onnx`). Die Sturzbehandlung
 des Daemons (unten) hält den Laufbefehl während Fall, Landung und Aufstehen auf null, also bei `alpha_stand`.
 
-Auf der echten Ente ist das die Voreinstellung: `kern_robotd` startet in der Gangart `alpha` und trägt
-beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `--policies`, Herkunft im
+Auf der echten Ente ist das die Voreinstellung (seit 27.12.2026 wieder, wie bei der simulierten: „Eine Ente, überall“):
+`kern_robotd` startet in der Gangart `alpha` und trägt beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `--policies`, Herkunft im
 `hello`).
 
 ### velstand für die HD-1910: ein Netz läuft, steht und steht auf
@@ -504,8 +504,8 @@ beide Netze in sich (docs/roboter.md, „Laufen“: Vorrang einer Datei unter `-
 *[gemessen 18.12.2026]* Seit 18.12.2026 hat die HD-1910-Ente ein velstand des Lehrers
 (`kern/policies/velstand_hd1910.onnx`): Lauf `d8e78f8d`, Runde 3500, nach Pollens velstand-Rezept, vom
 Läufer der Ente aus und mit Pollens `alpha_stand` als Aufsteh-Lehrer (docs/lehrer.md, Abschnitt 12). Es ist
-die Voreinstellung von `kern_robotd` (Gangart `velstand`) und im Studio und im Spiel das Netz des Roboters
-`hd1910` (`kRobotNetworks`, `KERN_POLICIES`). mags Prüfung (`kern_lehrer --eval … --task velstand --profil
+das Netz der Gangart `velstand`, in `kern_robotd` wie im Studio und im Spiel (`kRobotNetworks`; bis 27.12.2026 die
+Voreinstellung des Daemons – mit dem schweren Kopf der gebauten Ente kippt es nach hinten, docs/eigene-ente.md). mags Prüfung (`kern_lehrer --eval … --task velstand --profil
 hd1910 --masse 0,82`, hier nachgerechnet, Zahl für Zahl gleich): steht still, 0,219 m/s bei 0,3, 1,43 rad/s
 bei 0,8, 0 Stürze in 32 gestreuten Episoden; aus Bauch-, Rücken-, Sitz-, Stand- und Seitenlage auf
 (Rücken nach 1,1 s), 64 von 64 gestreuten Episoden.
@@ -538,20 +538,51 @@ Darum ist die Pause beim Hochheben auf `auto` unter velstand an (unter alpha nur
 Hand“). Pollens velstand auf derselben HD-1910-Ente lief unter diesem Regler 0,118–0,133 m/s. An echter
 Hardware ist das alles ungeprüft.
 
-### Der Roboter: Pollens Ente oder eine mit HD-1910 (`ControllerComponent::servos`)
+### Eine Ente, überall
+
+Die Ente im Beispiel-Level „Micro Duck“, die aus dem Content Drawer und die echte sind **dieselbe**: die gebaute
+(`game::kBuiltDuck`, `hd1910-heavy`): HD-1910-Servos, 0,782 kg gewogen, der Kopf 380 g mit dem Schwerpunkt 5 mm hinter und
+5 mm über dem des Modells (geschätzt, bis er gewogen ist; dieselben Zahlen wie im Training, `kern/servos/hd1910-chris.json`,
+ein Test hält beide gleich). Sie läuft auf denselben Netzdateien, in derselben Gangart (alpha) und mit derselben
+Aktionsverarbeitung (`actions: robot`) wie unter `kern_robotd`:
+
+| Rolle | Datei in `kern/policies` |
+|---|---|
+| Laufen (`alpha_walking`) | `velocity_hd1910.onnx` |
+| Aufstehen und Stehen (`alpha_stand`) | `standup_hd1910_heavy.onnx` |
+| ein Netz (`velstand`, wählbar) | `velstand_hd1910.onnx` |
+
+Welche Datei welche Rolle hat, steht an einer Stelle: `kRobotNetworks` in `walker_policy.cpp`.
+`tools/microduck_netze.py --check` (CI) bricht den Bau ab, wenn der Daemon andere Dateien trägt oder das Studio eine davon nicht
+lädt. Besteht ein besseres Netz seine Prüfung, wird es dort eingesetzt und die simulierte und die echte Ente haben es mit
+derselben Version. Was nur die echte hat: ein Netz, das jemand aus einer Datei auf sie spielt (es gilt auf dieser Ente vor
+dem eingebauten).
+
+*[gemessen 27.12.2026, simuliert]* Tests `the_built_duck_is_the_same_one_everywhere`, `the_built_duck_gets_up_stands_and_walks`
+(40 Würfe in beliebiger Lage: 40 von 40 oben, 40 von 40 laufen mit 0,246 m/s bei 0,3, nach dem Stoß 40 von 40 wieder oben)
+und `the_example_levels_duck_lives_on_its_own_networks`; Pollens Bewegungen (Sitzen, Aufheben, Schüsse, Rolle) enden auf ihr
+alle stehend. An der echten Ente ist es nicht geprüft.
+
+Das Studio trägt die zwei Netze, auf denen sie läuft, in seiner Seite (`tools/build_studio.sh`), ein gepacktes Spiel die
+seiner Enten (`packageText`, `networks`): Beide laufen auch als Datei ohne Server.
+
+Ein gespeichertes Level behält die Ente, mit der es gespeichert wurde; ein Level ohne Angabe hat Pollens (`xl330`). Umstellen:
+Details › Player Controller › Robot. Die Ente mit Rollschuhen ist Pollens (deren Netz ist für XL330).
+
+### Der Roboter eines Levels (`ControllerComponent::servos`)
 
 Welche Ente ein Level hat, legt **ein** Feld fest: Details › Player Controller › **Robot** (`components.controller.servos`
-im Level). `xl330` ist Pollens Micro Duck (Voreinstellung, das Beispiel-Level „Micro Duck“), `hd1910` eine mit
-Feetech-HD-1910-Servos wie Chris' Nachbau. Die Wahl setzt alles, was zu diesem Roboter gehört, auf einmal
-(`set_micro_duck_servos`, wie das Training): das Servomodell an jedem Gelenk (`hd1910-m6`), Gewicht und
+im Level). `hd1910-heavy` ist die gebaute Ente (oben), `hd1910` eine mit Feetech-HD-1910-Servos und dem Kopf des
+Modells, `xl330` Pollens Micro Duck. Die Wahl setzt alles, was zu diesem Roboter gehört, auf einmal
+(`set_duck_robot`): das Servomodell an jedem Gelenk (`hd1910-m6`), Gewicht und
 Trägheit dort, wo die Servos sitzen (0,82 kg, solange die Ente nicht gewogen ist), die Verzögerung des
-Busses. Zurück auf `xl330` bleibt nichts davon übrig. Der Roboter läuft auf den Netzen, die für ihn
+Busses, die Gangart. Zurück bleibt nichts davon übrig. Der Roboter läuft auf den Netzen, die für ihn
 trainiert sind (`walker_policy_of`, `kRobotNetworks` in `walker_policy.cpp`; das Studio lädt sie aus
 `kern/policies`):
 
 | Rolle | `xl330` | `hd1910` |
 |---|---|---|
-| ein Netz (`velstand`) | Pollens `velstand.onnx` | noch keines: Er läuft auf seinem Paar |
+| ein Netz (`velstand`) | Pollens `velstand.onnx` | Kerns `velstand_hd1910.onnx` |
 | Laufen (`alpha_walking`) | Pollens | Kerns `velocity_hd1910.onnx` |
 | Aufstehen und Stehen (`alpha_stand`) | Pollens | Kerns `standup_hd1910.onnx` (solange seine Datei nicht geladen ist: Pollens) |
 

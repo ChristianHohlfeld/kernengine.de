@@ -62,7 +62,7 @@ fi
 [ -s "$wasm" ] || { echo "missing $wasm (run without --skip-wasm)" >&2; exit 1; }
 
 python3 - "$root" "$wasm" "$out" "$trainer" <<'PY'
-import base64, re, sys, pathlib, subprocess
+import base64, json, re, sys, pathlib, subprocess
 root, wasm, out = map(pathlib.Path, sys.argv[1:4])
 # The trainer this Studio is built with (kern/tools/trainer_id.sh): what the Lehrer's service on MAG must be too.
 version = sys.argv[4]
@@ -87,11 +87,17 @@ for name, text in sources.items():
     if re.search(r"</script", text, re.I):
         sys.exit(f"{name} source contains '</script'; cannot inline it")
 b64 = base64.b64encode(wasm.read_bytes()).decode()
+# The networks the built duck walks on (game::kBuiltDuck, its gait alpha: kRobotNetworks): the example level's duck and every
+# new one stand on them from the first moment, also from file://. The others are fetched when a level needs them.
+table = re.findall(r'\{"hd1910-heavy", "([^"]+)", "([^"]+)"\}', (root / "kern/src/game/walker_policy.cpp").read_text())
+networks = {file: base64.b64encode((root / "kern/policies" / file).read_bytes()).decode() for role, file in table if role != "velstand.onnx"}
+if len(networks) != 2: sys.exit(f"the built duck's networks: {sorted(networks)}, not two")
 
 html = html.replace('<link rel="stylesheet" href="./studio.css">', "<style>\n" + css + "\n</style>")
 # Module sources stay embedded as text: packaged games are written from them.
 blocks = "".join(f'<script type="text/plain" id="kern-src-{n}">{t}</script>\n' for n, t in sources.items() if n in ("kern", "audio", "game"))
 blocks += f'<script type="text/plain" id="kern-wasm">{b64}</script>\n'
+blocks += f'<script type="application/json" id="kern-networks">{json.dumps(networks)}</script>\n'
 
 # The page runs one inline module: the sources concatenated with their import
 # lines and export keywords removed (no blob: imports, so strict content
@@ -105,6 +111,7 @@ boot = """<script type="module">
 // ---- single-file boot ----
 {
   const text = id => document.getElementById(id).textContent;
+  window.KERN_NETWORKS = JSON.parse(text("kern-networks"));
   window.KERN_SOURCES = {kern: text("kern-src-kern"), audio: text("kern-src-audio"), game: text("kern-src-game")};
   startStudio({base64: text("kern-wasm").trim(), compiler: new URL("../generated/compiler/", document.baseURI)}).catch(error => {
     const n = document.getElementById("engineNotice");

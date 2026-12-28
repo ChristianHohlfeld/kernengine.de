@@ -277,7 +277,7 @@ export class RobotPanel {
       this.call("access").then(state => { if (state.busy || state.failed) this.renderTailscale(state); });   // (a set-up under way, or one that did not work)
       this.status(`${info.virtual ? "Virtual duck" : "Duck"} on ${address} · bus ${info.port} · gains P${info.gains.kp} D${info.gains.kd} limit ${info.gains.limit}`);
       this.calShown(info.calibration, info.calibration_unread);
-      // the gait and the pause when lifted as the duck has them (kern_robotd's own: velstand, auto)
+      // the gait and the pause when lifted as the duck has them (kern_robotd's own: alpha, auto)
       if (info.gait) this.el.rbGait.value = info.gait;
       if (info.pickup) this.el.rbPickup.value = info.pickup;
       this.logLines = [];
@@ -767,7 +767,7 @@ export class RobotPanel {
         `<div id="rbImuResult" data-i18n-skip></div><p class="tr-note dim" id="rbImuMount" data-i18n-skip></p>`, true) +
       sec("walk", "Walk (Kern's controller)",
         `<p class="tr-note">The duck rises into its home pose in one second, then Kern's controller drives it at 50 Hz - the simulation's, fed the real sensors: the networks, the pick-up pause, the fall and the stand-up. The calibration must allow motion.</p>` +
-        field("Gait", `<select class="txt" id="rbGait"><option value="velstand">${tr("One network: walks, stands, gets up (velstand)")}</option><option value="alpha">${tr("Two networks: one walks, one gets up (alpha)")}</option></select>`) +
+        field("Gait", `<select class="txt" id="rbGait"><option value="alpha">${tr("Two networks: one walks, one gets up (alpha)")}</option><option value="velstand">${tr("One network: walks, stands, gets up (velstand)")}</option></select>`) +
         `<div class="tr-buttons"><button class="btn small" id="rbNetwork" type="button" title="A network Kern's Lehrer trained for this duck (.onnx): it takes the place it was trained for">Network from a file</button><input type="file" id="rbNetworkFile" hidden></div>` +
         field("Pause when lifted", `<select class="txt" id="rbPickup"><option value="auto">${tr("auto (on; with alpha only while it stands)")}</option><option value="on">${tr("on")}</option><option value="off">${tr("off")}</option></select>`) +
         field("Forward", range("rbVx", -0.3, 0.3, 0.01)) + field("Sideways", range("rbVy", -0.2, 0.2, 0.01)) + field("Turn", range("rbWz", -1, 1, 0.05)) +

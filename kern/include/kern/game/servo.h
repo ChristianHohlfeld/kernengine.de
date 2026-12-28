@@ -204,6 +204,21 @@ Span<const std::string_view> servo_profile_names();
 /// A servo profile by its name; false when there is none of that name.
 bool servo_profile_named(std::string_view name, ServoProfile& out);
 
+/// The Micro Duck that is built and runs Kern (Chris' replica): HD-1910 servos, weighed at 0.782 kg, its head heavier than
+/// the model's. One robot, everywhere: the ducks of the example level, of the editor's catalog, of the digital twin, and the
+/// networks kern_robotd carries (walker_policy_of) are this one's. The head's numbers are an estimate until it is weighed;
+/// training draws around the same ones (kern/servos/hd1910-chris.json, held together by a test).
+inline constexpr std::string_view kBuiltDuck = "hd1910-heavy";
+ServoProfile built_duck_profile();
+/// The robots a duck in a level can be (ControllerComponent::servos): the servo profiles by name, and kBuiltDuck.
+bool duck_robot_named(std::string_view name, ServoProfile& out);
+/// Makes the duck `trunk` in `level` the robot `name` (as add_micro_duck gives it, it is Pollen's): its servos and weight,
+/// and how its controller runs. The built duck's runs as kern_robotd runs it when nobody chose otherwise: the gait alpha and
+/// the robot's actions (its velstand falls backwards with this head). False: no robot of that name, nothing is changed.
+bool set_duck_robot(Level& level, ActorId trunk, std::string_view name);
+/// The gait a robot walks on when nobody chose one: "alpha" for the built duck - kern_robotd's default -, else "velstand".
+const char* duck_robot_gait(std::string_view name);
+
 std::string to_json(const ServoProfile& p);
 bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::string* error = nullptr);
 

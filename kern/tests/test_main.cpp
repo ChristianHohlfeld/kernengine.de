@@ -13811,7 +13811,13 @@ TEST(studio_lehrer_walks_a_walking_network_on_its_stage) {
   CHECK(std::hypot(later.position.x - before.position.x, later.position.y - before.position.y) > 1.0f);  // not put back at the start
 }
 
+namespace { void load_duck_policies(); }
+void register_networks_of(std::string_view robot);
+
 TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
+  // (the stage has the built duck, on its networks as the page loads them)
+  load_duck_policies();
+  register_networks_of(game::kBuiltDuck);
   StudioFixture f;
   const std::string onnx = kern_jump_onnx();
   CHECK(onnx.size() > 100000);
@@ -13849,7 +13855,8 @@ TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
   f.frames(8);
   CHECK(f.s->world().walker_driving(duck) == "wave");
   f.frames(120);  // 0.6 s of the move at the duck's scale (time runs half as fast), and some more
-  CHECK(f.s->world().walker_driving(duck) == "walk");
+  CHECK(f.s->world().walker_driving(duck) == "stand");   // (the move is over: it stands on its stand-up network)
+  CHECK(f.s->world().level().find(duck)->controller->servos == game::kBuiltDuck);
   CHECK(!f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());  // keyframes are taken on the posing stage
   CHECK(f.cmd(R"({"cmd":"trainerStage"})")["ok"].as_bool() && f.s->trainer_stage() == studio::TrainerStage::pose);
   // Play runs the level, not the stage; while it plays the level takes no network (the page hands
@@ -18332,9 +18339,171 @@ struct LehrersWalkingNetwork {
   LehrersWalkingNetwork& operator=(const LehrersWalkingNetwork&) = delete;
 };
 
+/// The networks of a robot as the page loads them: each file of its table (game::walker_network_files) from kern/policies.
+void register_networks_of(std::string_view robot) {
+  for (const std::string& own : game::walker_network_files(robot)) {
+    std::string path = __FILE__;
+    path = path.substr(0, path.find_last_of('/')) + "/../policies/" + own;
+    std::vector<u8> bytes;
+    if (FILE* file = std::fopen(path.c_str(), "rb")) {
+      u8 buf[65536];
+      std::size_t n;
+      while ((n = std::fread(buf, 1, sizeof buf, file)) > 0) bytes.insert(bytes.end(), buf, buf + n);
+      std::fclose(file);
+    }
+    auto ours = std::make_shared<game::WalkerPolicy>();
+    CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
+    ours->file = own;
+    game::register_walker_policy(ours);
+  }
+}
+
+// One duck, everywhere: the example level's, the one the catalog places and the one kern_robotd drives are the built one
+// (game::kBuiltDuck) - its weight and heavy head, the numbers training uses (kern/servos/hd1910-chris.json), the daemon's
+// gait and actions, and the networks the daemon carries (tools/microduck_netze.py --check holds those two together).
+TEST(the_built_duck_is_the_same_one_everywhere) {
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/')) + "/../servos/hd1910-chris.json";
+  std::string text;
+  if (FILE* file = std::fopen(path.c_str(), "rb")) {
+    char buf[8192];
+    std::size_t n;
+    while ((n = std::fread(buf, 1, sizeof buf, file)) > 0) text.append(buf, n);
+    std::fclose(file);
+  }
+  game::ServoProfile trained;
+  CHECK(game::servo_profile_from_json(text, trained));
+  const game::ServoProfile built = game::built_duck_profile();
+  CHECK(built.robot_mass == trained.robot_mass && built.robot_head == trained.robot_head && built.robot_head_forward == trained.robot_head_forward &&
+        built.robot_head_up == trained.robot_head_up);
+  CHECK(built.robot_head_spread == trained.robot_head_spread && built.robot_head_place == trained.robot_head_place && built.sensor_delay_max == trained.sensor_delay_max &&
+        built.sensor_filter == trained.sensor_filter);
+  // What a level teaches its duck is trained on that robot too; Pollen's recipes stay on his unless a profile is named.
+  const lehrer::Recipe taught = lehrer::recipe_for(R"(motion:{"name":"bow","duration":1,"frames":[]})");
+  CHECK(taught.servo.name == game::kBuiltDuck && taught.servo.robot_head == built.robot_head && taught.servo.motor == "hd1910-m6");
+  CHECK(lehrer::recipe_for("velocity").servo.name == "xl330" && lehrer::recipe_for("standup").servo.name == "xl330");
+  CHECK(std::fabs(built.stiffness - trained.stiffness) < 1e-6f && std::fabs(built.armature - trained.armature) < 1e-9f && std::fabs(built.delay - trained.delay) < 1e-6f);
+  auto duck_of = [](const game::Level& l) {
+    game::ActorId duck = 0;
+    for (const game::Actor& a : l.actors) if (a.controller && a.controller->mode == game::ControlMode::walker) duck = a.id;
+    return duck;
+  };
+  auto weighs = [](const game::Level& l, game::ActorId duck) {   // (the trunk and the fifteen parts after it; real kilograms)
+    f64 kg = 0;
+    for (game::ActorId id = duck; id < duck + 16; ++id) if (const game::Actor* a = l.find(id); a && a->body) kg += a->body->mass;
+    return kg / 64;
+  };
+  auto is_built = [&](const game::Level& l) {
+    const game::ActorId duck = duck_of(l);
+    const game::Actor* a = l.find(duck);
+    CHECK(a != nullptr);
+    if (!a) return;
+    CHECK(a->controller->servos == game::kBuiltDuck && a->controller->gait == "alpha" && a->controller->actions == "robot" && a->controller->pickup == "auto");
+    CHECK(std::fabs(weighs(l, duck) - 0.782) < 0.002);
+  };
+  is_built(game::micro_duck_level());
+  game::Level again;
+  CHECK(game::from_text(game::to_text(game::micro_duck_level()), again));
+  is_built(again);
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"new","template":"basic"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"spawn","item":"micro_duck","at":[0,0,0]})")["ok"].as_bool());
+  is_built(f.s->level());
+  CHECK(std::string_view(game::duck_robot_gait(game::kBuiltDuck)) == "alpha" && std::string_view(game::duck_robot_gait("xl330")) == "velstand");
+  // What it runs on is in the table for every role; no role is left to Pollen's networks for another servo.
+  for (const char* role : {"alpha_walking.onnx", "alpha_stand.onnx", "velstand.onnx"}) CHECK(game::walker_has_network(game::kBuiltDuck, role));
+  CHECK(game::walker_network_files(game::kBuiltDuck).size() == 3);
+  // A packaged game carries what its duck walks on - the pair of its gait - and nothing for a level without one.
+  const json::Value packed = f.cmd(R"({"cmd":"packageText"})");
+  CHECK(packed["networks"].size() == 2 && packed["networks"][0].as_string() == "velocity_hd1910.onnx" && packed["networks"][1].as_string() == "standup_hd1910_heavy.onnx");
+  CHECK(f.cmd(R"({"cmd":"new","template":"basic"})")["ok"].as_bool() && f.cmd(R"({"cmd":"packageText"})")["networks"].size() == 0);
+}
+
+// The example level's duck on the networks it names, thrown down in any attitude, its head as heavy as training has it: it
+// gets up, stands, walks at the commanded 0.3 m/s, is shoved over and gets up again.
+TEST(the_built_duck_gets_up_stands_and_walks) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  load_duck_policies();
+  register_networks_of(game::kBuiltDuck);
+  u32 seed = 12345;
+  auto rnd = [&] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+  int all = 0, ups = 0, walks = 0, agains = 0;
+  for (int k = 0; k < 40; ++k) {
+    const Vec3 euler{rnd() * 360 - 180, rnd() * 360 - 180, rnd() * 360 - 180};
+    if (!std::getenv("KERN_DUCK_ALL") && k % 6 != 0) continue;
+    GameFixture f;
+    game::Level l = game::basic_level();
+    for (game::Actor& a : l.actors) if (a.name == "Cube") a.transform.position = {40, 40, 0.5f};
+    const game::ActorId duck = game::add_micro_duck(l, {0, 0, .5f});
+    CHECK(game::set_duck_robot(l, duck, game::kBuiltDuck));
+    l.find(duck)->controller->autonomous = false;
+    l.find(duck)->transform.rotation = euler;
+    f.world->sync(l);
+    CHECK(f.world->start(l, game::SimMode::simulate));
+    auto upright_for_two_seconds = [&] {
+      int upright = 0;
+      for (int i = 0; i < 4000 && upright < 200; ++i) {
+        f.world->step(1.0f / 100, {});
+        Mat4 m;
+        f.world->actor_matrix(duck, m);
+        upright = m.m[10] > 0.9f ? upright + 1 : 0;
+      }
+      return upright >= 200;
+    };
+    const bool up = upright_for_two_seconds();
+    game::GameWorld::WalkerProbe from, to;
+    f.world->walker_command(duck, 0.3f, 0, 0, 0);
+    for (int i = 0; i < 2000; ++i) {
+      f.world->step(1.0f / 100, {});
+      if (i == 399) f.world->walker_probe(duck, from);
+    }
+    f.world->walker_probe(duck, to);
+    const f32 speed = std::sqrt((to.position.x - from.position.x) * (to.position.x - from.position.x) + (to.position.y - from.position.y) * (to.position.y - from.position.y)) / 8.0f;
+    const bool upright = -to.gravity.z > 0.9f;
+    f.world->walker_command(duck, 0, 0, 0, 0);
+    f.world->walker_push(duck, {1.5f, 0.8f, 0});
+    for (int i = 0; i < 300; ++i) f.world->step(1.0f / 100, {});
+    const bool again = upright_for_two_seconds();
+    if (print) std::printf("  %2d: up %d, walks %.3f m/s upright %d, up again %d\n", k, up, speed, upright, again);
+    ++all, ups += up, walks += upright && speed > 0.15f, agains += again;
+  }
+  std::printf("  the built duck: up %d, walks %d, up again %d of %d\n", ups, walks, agains, all);
+  CHECK(ups == all && walks == all && agains == all);
+}
+
+// The example level as it is opened and played: the duck roams, looks, plays and naps on its own for two real minutes, and
+// whatever brings it down it gets up from - it never lies longer than a stand-up takes.
+TEST(the_example_levels_duck_lives_on_its_own_networks) {
+  const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
+  load_duck_policies();
+  register_networks_of(game::kBuiltDuck);
+  GameFixture f;
+  const game::Level l = game::micro_duck_level();
+  game::ActorId duck = 0;
+  for (const game::Actor& a : l.actors) if (a.controller && a.controller->mode == game::ControlMode::walker) duck = a.id;
+  f.world->sync(l);
+  CHECK(f.world->start(l, game::SimMode::simulate));
+  int lying = 0, longest = 0, falls = 0, down = 0;
+  f32 way = 0;
+  Mat4 m;
+  f.world->actor_matrix(duck, m);
+  Vec3 at = m.translation();
+  const int steps = (std::getenv("KERN_DUCK_ALL") ? 20 : 2) * 60 * 200;   // (real minutes; the duck's world runs at twice the robot's time)
+  for (int i = 0; i < steps; ++i) {
+    f.world->step(1.0f / 100, {});
+    f.world->actor_matrix(duck, m);
+    if (i % 100 == 0) { const Vec3 d = m.translation() - at; way += std::sqrt(d.x * d.x + d.y * d.y) / 4; at = m.translation(); }
+    if (m.m[10] < 0.5f) { if (++lying == 50) ++falls; ++down; } else lying = 0;
+    longest = max_of(longest, lying);
+  }
+  if (print) std::printf("  %d real minutes: %.1f m of way, down %d times, the longest %.1f s\n", steps / 12000, way, falls, longest / 200.0f);
+  CHECK(way > 1.0f);
+  CHECK(longest < 200 * 10);
+}
+
 // The robot of a duck (ControllerComponent::servos, Details "Robot"): Chris' Micro Duck with Feetech HD-1910 servos
 // in one choice - its servos at every joint, its weight and the bus's delay (set_micro_duck_servos), saved with the
-// level, and the networks Kern's Lehrer trained for it (walker_policy_of); back to Pollen's leaves nothing of it.
+// level, and the networks Kern's Lehrer trained for it (walker_policy_of); back to the built one leaves nothing of it.
 TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
   load_duck_policies();
   StudioFixture f;
@@ -18343,7 +18512,7 @@ TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
   for (const game::Actor& a : f.s->level().actors)
     if (a.controller && a.controller->mode == game::ControlMode::walker) duck = a.id;
   CHECK(duck != 0);
-  const std::string pollens = game::to_text(f.s->level());
+  const std::string built = game::to_text(f.s->level());
   json::Value select = json::Value::object();
   select.set("cmd", "select");
   json::Value ids = json::Value::array();
@@ -18374,21 +18543,7 @@ TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
   CHECK((game::walker_network_files("hd1910") == std::vector<std::string>{"velocity_hd1910.onnx", "standup_hd1910.onnx", "velstand_hd1910.onnx"}));
   CHECK(game::walker_policy_of("hd1910", "alpha_stand.onnx") == game::walker_policy("alpha_stand.onnx"));
   CHECK(game::walker_policy_of("hd1910", "velstand.onnx") == nullptr || game::walker_policy_of("hd1910", "velstand.onnx")->file == "velstand_hd1910.onnx");
-  for (const char* own : {"velocity_hd1910.onnx", "standup_hd1910.onnx", "velstand_hd1910.onnx"}) {
-    std::string path = __FILE__;
-    path = path.substr(0, path.find_last_of('/')) + "/../policies/" + own;
-    std::vector<u8> bytes;
-    if (FILE* file = std::fopen(path.c_str(), "rb")) {
-      u8 buf[65536];
-      std::size_t n;
-      while ((n = std::fread(buf, 1, sizeof buf, file)) > 0) bytes.insert(bytes.end(), buf, buf + n);
-      std::fclose(file);
-    }
-    auto ours = std::make_shared<game::WalkerPolicy>();
-    CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), *ours));
-    ours->file = own;
-    game::register_walker_policy(ours);
-  }
+  register_networks_of("hd1910");
   const auto stands = game::walker_policy_of("hd1910", "alpha_stand.onnx");
   CHECK(stands != nullptr && stands->meta("servo") == "hd1910" && stands->meta("task") == "standup" && stands != game::walker_policy("alpha_stand.onnx"));
   CHECK(game::walker_policy_of("xl330", "alpha_stand.onnx") == game::walker_policy("alpha_stand.onnx"));
@@ -18405,14 +18560,16 @@ TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
   f.frames(30);
   CHECK(f.s->world().walker_driving(duck) == "walk");
   f.cmd(R"({"cmd":"stop"})");
-  // Back to Pollen's: nothing of the other robot is left.
+  // Pollen's, and back to the built one: nothing of the other robots is left.
   CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"xl330"})")["ok"].as_bool());
+  CHECK(l.find(duck)->controller->gait == "velstand" && l.find(duck)->controller->actions == "training");
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"hd1910-heavy"})")["ok"].as_bool());
   CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":true})")["ok"].as_bool());
   const std::string back = game::to_text(f.s->level());
-  CHECK(back == pollens);
-  if (back != pollens)
-    for (std::size_t i = 0; i < back.size() && i < pollens.size(); ++i)
-      if (back[i] != pollens[i]) { std::printf("  differs at %zu: %s | %s\n", i, back.substr(i > 80 ? i - 80 : 0, 200).c_str(), pollens.substr(i > 80 ? i - 80 : 0, 200).c_str()); break; }
+  CHECK(back == built);
+  if (back != built)
+    for (std::size_t i = 0; i < back.size() && i < built.size(); ++i)
+      if (back[i] != built[i]) { std::printf("  differs at %zu: %s | %s\n", i, back.substr(i > 80 ? i - 80 : 0, 200).c_str(), built.substr(i > 80 ? i - 80 : 0, 200).c_str()); break; }
 }
 
 TEST(micro_duck_walks_and_gets_up_on_the_lehrers_networks) {
@@ -18852,12 +19009,15 @@ TEST(micro_duck_moves_of_pollens_set_on_the_hd1910) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   struct Case { const char* move; f32 seconds; const char* label; };
   const Case cases[] = {{"sit", 6, "sit"}, {"pick", 6, "ground_pick"}, {"kick_left", 4, "kick_left"}, {"kick_right", 4, "kick_right"}, {"roulade", 8, "roulade"}};
-  for (const char* profile : {"xl330", "hd1910", "hd1910-b"}) {
+  load_duck_policies();
+  register_networks_of(game::kBuiltDuck);
+  for (const char* profile : {"xl330", "hd1910", "hd1910-b", "hd1910-heavy"}) {
+    const bool built = profile == game::kBuiltDuck;   // (the robot as a level has it: its own weight, head and networks)
     std::optional<LehrersWalkingNetwork> ours;   // (the HD-1910's networks only on the HD-1910)
-    if (std::string_view(profile) != "xl330") ours.emplace();
+    if (!built && std::string_view(profile) != "xl330") ours.emplace();
     game::ServoProfile servo;
-    CHECK(game::servo_profile_named(profile, servo));
-    if (std::string(profile) != "xl330") servo.robot_mass = 0.82f;
+    CHECK(game::duck_robot_named(profile, servo));
+    if (!built && std::string(profile) != "xl330") servo.robot_mass = 0.82f;
     for (const Case& c : cases) {
       GameFixture f;
       game::Level l = game::basic_level();
@@ -18877,7 +19037,8 @@ TEST(micro_duck_moves_of_pollens_set_on_the_hd1910) {
       game::Actor* trunk = l.find(duck);
       trunk->controller->gait = "alpha";
       trunk->controller->actions = "robot";
-      game::set_micro_duck_servos(l, duck, servo);
+      if (built) CHECK(game::set_duck_robot(l, duck, profile));
+      else game::set_micro_duck_servos(l, duck, servo);
       f.world->sync(l);
       CHECK(f.world->start(l, game::SimMode::simulate));
       for (int i = 0; i < 100; ++i) f.world->step(1.0f / 100, {});
@@ -19823,6 +19984,9 @@ TEST(micro_duck_room_runs_at_the_real_robots_pace) {
 
 TEST(micro_duck_example_level_runs) {
   // File > New > Micro Duck: the room, the autonomous duck, the blueprint that quacks at the ball.
+  // (its networks as the page and the packaged game load them: game::walker_network_files)
+  load_duck_policies();
+  register_networks_of(game::kBuiltDuck);
   game::Level l = game::micro_duck_level();
   CHECK(!l.logic.nodes.empty() && l.logic.comments.size() == 1);
   CHECK(no_errors(logic::check(l.logic)));
@@ -19832,16 +19996,19 @@ TEST(micro_duck_example_level_runs) {
   CHECK(f.world->start(l, game::SimMode::play));
   CHECK(f.world->walkers().size() == 1);
   Mat4 m;
-  f32 min_up = 1;
+  f32 min_up = 1, lowest_bow = 1;
   const int secs = std::getenv("KERN_DUCK_LONG") ? 240 : 20;
   for (int i = 0; i < 60 * secs; ++i) {
     f.world->step(1.0f / 60, {});
     f.world->actor_matrix(l.world.player, m);
-    min_up = min_of(min_up, m.m[10]);
+    // (picking a sock up it bows, with its heavy head to an up of 0.67 - measured 27.12.2026 -, and stands again)
+    const bool bows = f.world->walker_driving(l.world.player) == "ground_pick";
+    if (bows) lowest_bow = min_of(lowest_bow, m.m[10]); else min_up = min_of(min_up, m.m[10]);
     if (std::getenv("KERN_DUCK_PRINT") && i % 60 == 0)
       std::printf("t %d pos %.2f %.2f up %.2f %s\n", i / 60, m.translation().x, m.translation().y, m.m[10], f.world->walker_state(l.world.player).c_str());
   }
   CHECK(min_up > 0.7f);
+  CHECK(lowest_bow > 0.6f);
   CHECK(f.world->walker_state(l.world.player) != "Idle");  // autonomous
 }
 

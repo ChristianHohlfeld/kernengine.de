@@ -25,12 +25,22 @@ try {
   console.error(`${levelPath}: ${error.message}`);
   process.exit(1);
 }
+// The networks its ducks walk on (kern/policies), by the engine's own table (game::walker_network_files).
+const table = [...readFileSync(resolve(web, "../src/game/walker_policy.cpp"), "utf8").matchAll(/^\s*\{"([^"]+)", "([^"]+\.onnx)", "([^"]+\.onnx)"\},/gm)];
+const networks = {};
+for (const {components} of level.actors ?? []) {
+  const c = components?.controller;
+  if (c?.mode !== "walker") continue;
+  for (const [, servos, role, file] of table)
+    if (servos === (c.servos ?? "xl330") && (role === "velstand.onnx") === ((c.gait ?? "velstand") === "velstand")) networks[file] = readFileSync(resolve(web, "../policies", file)).toString("base64");
+}
 const title = givenTitle || level.world?.title || level.name || "Kern game";
 const html = buildGameHtml({
   sources: {kern: readFileSync(resolve(web, "kern.mjs"), "utf8"), audio: readFileSync(resolve(web, "audio.mjs"), "utf8"), game: readFileSync(resolve(web, "studio/game.mjs"), "utf8")},
   wasmBase64: readFileSync(wasmPath).toString("base64"),
   levelText,
   title,
+  networks,
 });
 writeFileSync(outPath, html);
 console.log(`${outPath}: "${title}" (${(html.length / 1048576).toFixed(1)} MB)`);

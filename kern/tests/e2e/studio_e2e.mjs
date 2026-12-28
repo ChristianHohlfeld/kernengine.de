@@ -1516,6 +1516,19 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   await cmd(page, {cmd: "new", template: "microDuck"});
   const taken = await cmd(page, {cmd: "trainerImport", motions: [{name: "nod", duration: 1.2, onnx: net}]});
   check(taken.ok && taken.names[0] === "nod", "Lehrer: a network from elsewhere comes into the level as a motion");
+  // The level's duck is the built one, and the packaged game carries the networks it walks on: it is opened as a file, where
+  // nothing lies beside it, and its duck stands and goes.
+  {
+    const file = path.join(os.tmpdir(), `kern-duck-${process.pid}.html`);
+    fs.writeFileSync(file, await page.evaluate(() => window.KernStudio.packageHtml("Micro Duck")));
+    const alone = await ctx.newPage();
+    await alone.goto("file://" + file);
+    await alone.waitForFunction(() => window.KernGame?.engine, null, {timeout: 120000});
+    const carried = await alone.evaluate(() => Object.keys(globalThis.KERN_NETWORKS || {}).filter(f => !(window.KernGame.engine.result(window.KernGame.engine.e.kern_studio_pending_policies()) || []).includes(f)));
+    check(JSON.stringify(carried) === '["velocity_hd1910.onnx","standup_hd1910_heavy.onnx"]', `a packaged Micro Duck carries the networks it walks on, and has them (${carried})`);
+    await alone.close();
+    fs.rmSync(file);
+  }
   await page.click("#trainerBtn");
   check(await until(async () => !!(await state(page)).trainer && await row.locator("[data-level]").isEnabled()), "Lehrer: the workspace lists the motion of the Micro Duck level");
   await row.locator("[data-level]").click();
@@ -1712,8 +1725,8 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   check(/trained on mag/.test(await page.locator("#trWhatNote").textContent()), "Lehrer and mag: the panel says walking and getting up are mag's");
   await chooseMag(page);
   check(await until(async () => JSON.stringify(await options(page, "#trWhat")) === '["motion","velocity","standup","velstand"]'), "Lehrer and mag: once mag has answered, its recipes can be chosen");
-  check(JSON.stringify(await options(page, "#trServo")) === '["xl330","hd1910","hd1910-b","hd1910-chris"]' && await page.inputValue("#trServo") === "xl330" && await page.locator("#trRobot").isVisible(),
-        "Lehrer and mag: the robots are the ones mag names (/v1/info), Pollen's servos first");
+  check(JSON.stringify(await options(page, "#trServo")) === '["hd1910-chris","xl330","hd1910","hd1910-b"]' && await page.inputValue("#trServo") === "hd1910-chris" && await page.locator("#trRobot").isVisible(),
+        "Lehrer and mag: the robots are the ones mag names (/v1/info), the built duck first and chosen");
   check(!(await page.locator("#trChecks").isVisible()) && await page.inputValue("#trIterations") === "1500" && await page.locator('[data-tsec="motion"]').isVisible(),
         "Lehrer and mag: the level's motion stays what it was (1500 iterations, no end by checks)");
   await page.selectOption("#trWhat", "velocity");
@@ -1856,7 +1869,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     const said = await phone.evaluate(() => ({what: document.querySelector("#trWhat").selectedOptions[0].textContent, servo: document.querySelector("#trServo").selectedOptions[0].textContent,
       ends: document.querySelector("label.tr-check:has(#trEndByChecks)").textContent.trim(), plan: document.querySelector("#trPlan").textContent, note: document.querySelector("#trChecksNote").textContent,
       group: document.querySelector("#trRobot .grp").textContent, robot: document.querySelector("#trRobotNote").textContent}));
-    check(said.what === "Laufen (Pollens Rezept)" && said.servo === "hd1910-chris · eigener, vermessen" && said.ends === "Endet, wenn seine Netze mags Prüfung bestehen" && said.group === "Roboter des Trainings" &&
+    check(said.what === "Laufen (Pollens Rezept)" && said.servo === "hd1910-chris · die gebaute Micro Duck" && said.ends === "Endet, wenn seine Netze mags Prüfung bestehen" && said.group === "Roboter des Trainings" &&
           /^Laufen \(Pollens Rezept\) für hd1910-chris, 0\.82 kg: höchstens 50.000 Iterationen mit 4.088 Enten \(56 Worker × 73\)\. Es endet, wenn 3 geprüfte Netze in Folge bestanden haben\.$/.test(said.plan) &&
           /^mag prüft alle 500 Iterationen/.test(said.note) && /^Für Trainings auf mag/.test(said.robot),
           "Lehrer and mag on a phone: German like the rest of the Studio" + JSON.stringify(said));

@@ -404,11 +404,11 @@ der Werkzeugleiste, Window → Lehrer oder die Adresse `…/editor/?train=1` (di
     und **Aufstehen** (`standup`). Ein Rezept hat keine Keyframes; Schritt „1 · Posieren“ ist dann weggeräumt.
     Vorgeschlagen werden Pollens Obergrenze der Iterationen (50 000 beim Laufen, 15 000 beim Aufstehen) und
     4096 Enten über mags Worker (bei 56 Workern 73 je Worker).
-  - **Roboter des Trainings:** die Servos (die Namen des Trainers – `xl330`, Pollens, voreingestellt; `hd1910`,
-    `hd1910-b` – und eigene, vermessene, deren Profil `kern/servos/<name>.json` in mags Checkout liegt) und
+  - **Roboter des Trainings:** die Servos (vorgewählt `hd1910-chris`, die gebaute Micro Duck; `xl330`, Pollens; `hd1910`,
+    `hd1910-b`; und eigene, vermessene, deren Profil `kern/servos/<name>.json` in mags Checkout liegt) und
     optional das gewogene Gewicht in kg (0,3 bis 2; leer: aus dem Bereich des Servoprofils). Beides gilt für
-    jedes Training auf mag, auch für die Bewegung des Levels; das lokale Training rechnet immer mit Pollens
-    Servos. Die letzte Wahl merkt sich das Gerät.
+    jedes Training auf mag, auch für die Bewegung des Levels; das lokale Training rechnet immer mit der gebauten
+    Micro Duck (`game::kBuiltDuck`). Die letzte Wahl merkt sich das Gerät.
   - **„Endet, wenn seine Netze mags Prüfung bestehen“** (nur bei Aufgaben, die mag prüft: Laufen und
     Aufstehen; voreingestellt, 3 in Folge): Die Iterationen sind dann nur die Obergrenze. mag beendet das
     Training selbst; das Panel meldet „auf mag gestoppt, nicht von diesem Studio“, und es lässt sich
@@ -1082,8 +1082,8 @@ Actors werden repliziert, auch an Spieler, die später dazukommen.
   - Spiel: Respawn und Lag-Kompensation im Online-Spiel.
   - Optik: Andere Spieler sehen die animierte Gelenkfigur mit Waffe, dazu Mündungsfeuer, Tracer,
     Einschusslöcher und Splitter.
-- **Micro Duck:** Pollen Robotics' zweibeiniger Roboter mit seinem echten, trainierten Netz
-  (velstand v7, Pollens offizielles Laufnetz).
+- **Micro Duck:** Pollen Robotics' zweibeiniger Roboter, so wie er gebaut ist, auf denselben Netzen wie
+  `kern_robotd` auf der echten Ente (`walker.md`, „Eine Ente, überall“; Details › Robot wählt Pollens).
   - Steuerung: W/S laufen, A/D drehen, Leertaste quakt.
   - Ohne Eingabe läuft sie autonom: Sie erkundet den Raum mit Kopf-ToF und Kamera, weicht
     Hindernissen aus und steht nach einem Sturz selbst wieder auf (Details › Walker › Autonomous).

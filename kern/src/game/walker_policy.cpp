@@ -483,6 +483,11 @@ constexpr RobotNetwork kRobotNetworks[] = {
     {"hd1910", "alpha_walking.onnx", "velocity_hd1910.onnx"},
     {"hd1910", "alpha_stand.onnx", "standup_hd1910.onnx"},
     {"hd1910", "velstand.onnx", "velstand_hd1910.onnx"},
+    // The built duck (game::kBuiltDuck): these are the networks kern_robotd carries too (tools/microduck_netze.py holds the
+    // two together). A better one that passed replaces its file here - and the simulated and the real duck both have it.
+    {"hd1910-heavy", "alpha_walking.onnx", "velocity_hd1910.onnx"},
+    {"hd1910-heavy", "alpha_stand.onnx", "standup_hd1910_heavy.onnx"},
+    {"hd1910-heavy", "velstand.onnx", "velstand_hd1910.onnx"},
 };
 }  // namespace
 
@@ -504,10 +509,10 @@ std::shared_ptr<const WalkerPolicy> walker_policy_of(std::string_view servos, st
   return nullptr;
 }
 
-std::vector<std::string> walker_network_files(std::string_view servos) {
+std::vector<std::string> walker_network_files(std::string_view servos, std::string_view gait) {
   std::vector<std::string> out;
   for (const RobotNetwork& n : kRobotNetworks)
-    if (servos == n.servos) out.push_back(n.file);
+    if (servos == n.servos && (gait.empty() || (gait == "velstand") == (std::string_view(n.role) == "velstand.onnx"))) out.push_back(n.file);
   return out;
 }
 

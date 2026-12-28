@@ -8,6 +8,7 @@
 #include "kern/game/materials.h"
 #include "kern/game/geometry.h"
 #include "kern/studio/studio.h"
+#include "kern/game/servo.h"
 #include "kern/game/walker.h"
 
 namespace kern::studio {
@@ -730,6 +731,7 @@ struct WeatherMeadow : kern::Blueprint {
       l.add(std::move(a));
     }
     root = ids[0];
+    if (item == "micro_duck") game::set_duck_robot(l, root, game::kBuiltDuck);   // (the skates' network is Pollen's, for his robot)
     // A player dropped into the world becomes the one Play controls.
     if (actors[0].controller) l.world.player = root;
     // Servo-driven robots are long joint chains: Box3D needs more sub-steps to keep them from

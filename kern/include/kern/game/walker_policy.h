@@ -65,7 +65,8 @@ std::shared_ptr<const WalkerPolicy> walker_policy_of(std::string_view servos, st
 /// Whether that robot has a network of that role at all (loaded or not).
 bool walker_has_network(std::string_view servos, std::string_view role);
 /// The files of kern/policies a robot built with `servos` walks on (the page loads them: kern_studio_pending_policies).
-std::vector<std::string> walker_network_files(std::string_view servos);
+/// `gait`: only those that gait runs on ("alpha": the pair, "velstand": the one); empty: all.
+std::vector<std::string> walker_network_files(std::string_view servos, std::string_view gait = {});
 std::vector<std::string> walker_policy_files();
 
 /// The Micro Duck's policy set manifest (manifest.json of microduck-policies, built in).

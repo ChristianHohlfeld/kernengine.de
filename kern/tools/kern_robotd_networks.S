@@ -4,8 +4,8 @@
 //
 //   kern_robotd_walking  kern/policies/velocity_hd1910.onnx: the walking network Kern's Lehrer trained
 //                        for the duck with HD-1910 servos - the alpha gait's alpha_walking.onnx
-//   kern_robotd_stand    kern/policies/standup_hd1910.onnx: the stand-up network Kern's Lehrer trained
-//                        for the same duck, on from Pollen's alpha_stand - the alpha gait's
+//   kern_robotd_stand    kern/policies/standup_hd1910_heavy.onnx: the stand-up network Kern's Lehrer trained
+//                        for the same duck with its heavy head (kern/servos/hd1910-chris.json) - the alpha gait's
 //                        alpha_stand.onnx: it stands and gets the duck up after a fall
 //   kern_robotd_velstand kern/policies/velstand_hd1910.onnx: the one network Kern's Lehrer trained for
 //                        the same duck (it walks, stands, falls and gets up) - the velstand gait's
@@ -21,7 +21,7 @@ kern_robotd_walking_end:
     .balign 16
     .globl kern_robotd_stand
 kern_robotd_stand:
-    .incbin "policies/standup_hd1910.onnx"
+    .incbin "policies/standup_hd1910_heavy.onnx"
 kern_robotd_stand_end:
     .balign 16
     .globl kern_robotd_velstand

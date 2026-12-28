@@ -611,10 +611,10 @@ class Daemon {
   f64 js_retry = 0;
   f32 js_axis[8] = {};
   u32 js_buttons = 0;
-  // The gait this duck walks on unless another is chosen: velstand - the one network Kern's Lehrer trained
-  // for its HD-1910 servos: it walks, stands, falls and gets up (load_policies, docs/walker.md). The other,
-  // alpha, is the Lehrer's pair: one walks, the other stands and gets it up after a fall.
-  std::string gait = "velstand";
+  // The gait this duck walks on unless another is chosen - the simulated one's too (game::kBuiltDuck): alpha, the
+  // Lehrer's pair: one network walks, the other, trained with this duck's heavy head, stands and gets it up after a
+  // fall. The other gait, velstand, is one network for all of it; with this head it falls backwards (docs/walker.md).
+  std::string gait = game::duck_robot_gait(game::kBuiltDuck);
   std::string pickup = "auto";   // the pause while a hand lifts it: ControllerComponent::pickup (auto, on, off)
   u32 virtual_counter = 1;
   std::vector<u8> present = std::vector<u8>(std::begin(kJointIds), std::end(kJointIds));
@@ -821,7 +821,7 @@ class Daemon {
   /// duck without a single file walks, stands and gets up - the three Kern's Lehrer trained for the HD-1910
   /// duck (tools/kern_robotd_networks.S): velstand (kern/policies/velstand_hd1910.onnx: walks, stands and
   /// gets up), and the alpha gait's pair, alpha_walking (velocity_hd1910.onnx) and alpha_stand
-  /// (standup_hd1910.onnx). The others come from --policies: Pollen's microduck-policies files and Kern's,
+  /// (standup_hd1910_heavy.onnx). The others come from --policies: Pollen's microduck-policies files and Kern's,
   /// as kern/third_party/microduck holds them.
   std::string policies_dir = "/opt/kern-robot/policies";
   /// Where each of the three is from: "file" (--policies: the one put there, a network the Lehrer trained
@@ -1647,7 +1647,9 @@ class Daemon {
     p.stood_s = up ? p.stood_s + 0.02 : 0;
     // (driven: told so within the last second - a page that says it late now and then makes no duck that did not walk)
     if (told_to_go()) p.told_at = mono_ms();
-    p.walked_s = up && brain.driving == "walk" && mono_ms() - p.told_at < 1000 && p.travel >= kSteppingRad ? p.walked_s + 0.02 : 0;
+    // (... and in between it stands on its other network for a moment: that ends no walk, it only does not count as one)
+    if (!up || mono_ms() - p.told_at >= 1000) p.walked_s = 0;
+    else if (brain.driving == "walk" && p.travel >= kSteppingRad) p.walked_s += 0.02;
     if (p.stood_s >= 3 && !p.stood) { p.stood = true; record("stood"); }
     if (p.walked_s >= 5 && !p.walked) { p.walked = true; record("walked"); }
   }
@@ -3420,7 +3422,7 @@ class Daemon {
       if (g != "velstand" && g != "alpha") return refuse("gait: velstand or alpha");
       gait = g;
       mkdirs(state_dir);
-      if (!write_file_atomic(gait_file(), gait + "\n")) log("policy", "warn", "cannot write " + gait_file() + ": the gait is velstand again after a restart");
+      if (!write_file_atomic(gait_file(), gait + "\n")) log("policy", "warn", "cannot write " + gait_file() + ": the gait is " + game::duck_robot_gait(game::kBuiltDuck) + " again after a restart");
       if (brain.on) { end_brain("restarting with the other gait", false); const std::string w2 = start_brain(); if (!w2.empty()) return refuse(w2); }
       r.set("gait", gait);
       return r;

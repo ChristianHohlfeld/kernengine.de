@@ -35,8 +35,8 @@ constexpr const char* kJoints[] = {"hinge", "Hinge (revolute)", "slider", "Slide
                                    "wheel", "Wheel (suspension)", "motor", "Motor", "parallel", "Parallel", "noCollision", "No collision (filter)", nullptr};
 constexpr const char* kActionProfiles[] = {"training", "As trained (scale 1, no filter)", "robot", "As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)", nullptr};
 constexpr const char* kPickupWatch[] = {"auto", "auto (on with Pollen's walking networks)", "on", "on", "off", "off", nullptr};
-constexpr const char* kRobots[] = {"xl330", "Pollen's Micro Duck (XL330 servos)", "hd1910", "Micro Duck with Feetech HD-1910 servos", nullptr};
-constexpr const char* kGaits[] = {"velstand", "velstand (walks and stands, v7)", "alpha", "alpha_walking + alpha_stand (older pair)", nullptr};
+constexpr const char* kRobots[] = {"hd1910-heavy", "The built Micro Duck (HD-1910 servos, heavy head)", "hd1910", "Micro Duck with Feetech HD-1910 servos", "xl330", "Pollen's Micro Duck (XL330 servos)", nullptr};
+constexpr const char* kGaits[] = {"alpha", "Two networks: one walks, one gets up (alpha)", "velstand", "One network: walks, stands, gets up (velstand)", nullptr};
 constexpr const char* kModes[] = {"hovercar", "Hover car", "rolling", "Rolling ball", "character", "Character", "flyer", "Flyer", "vehicle", "Vehicle", "soldier", "Soldier (first person shooter)", "walker", "Walker (robot on its trained network)", nullptr};
 constexpr const char* kWeaponKinds[] = {"rifle", "Rifle", "pistol", "Pistol", "shotgun", "Shotgun", "sniper", "Sniper rifle", nullptr};
 constexpr const char* kCameras[] = {"chase", "Chase", "firstPerson", "First person", "topDown", "Top down", nullptr};
@@ -689,12 +689,10 @@ bool Studio::set_property(const std::string& path, const json::Value& value, con
         updated.weapon = w;
       }
       *a = std::move(updated);
-      // Another robot (Unreal: a preset): its servos at every joint and its weight - set_micro_duck_servos from the
+      // Another robot (Unreal: a preset): its servos at every joint, its weight and how its controller runs - from the
       // robot model's numbers, so that switching back leaves nothing of the other.
-      if (path == "components.controller.servos" && a->controller && a->controller->mode == game::ControlMode::walker) {
-        game::ServoProfile p;
-        if (game::servo_profile_named(a->controller->servos, p)) game::set_micro_duck_servos(l, a->id, p);
-      }
+      if (path == "components.controller.servos" && a->controller && a->controller->mode == game::ControlMode::walker)
+        game::set_duck_robot(l, a->id, std::string(a->controller->servos));
       ++changed_actors;
     }
     return changed_actors > 0;

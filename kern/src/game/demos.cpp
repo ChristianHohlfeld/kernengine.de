@@ -6,6 +6,7 @@
 
 #include "kern/core/json.h"
 #include "kern/game/geometry.h"
+#include "kern/game/servo.h"
 #include "kern/game/walker.h"
 #include "kern/logic/logic.h"
 
@@ -83,7 +84,7 @@ Span<const LevelTemplate> level_templates() {
       {"orbRun", "Orb Run", "Procedural night city, Box3D hover car, 24 orbs to collect", orb_run_level},
       {"physicsLab", "Physics Lab", "Every Box3D joint: hinge, slider, wheel, rope bridge, motor, stacks", physics_lab_level},
       {"shootingRange", "Shooting Range", "First-person Soldier (desktop, gamepad, touch), targets, cover - multiplayer ready", shooting_range_level},
-      {"microDuck", "Micro Duck", "Pollen Robotics' walking robot on its trained network: roams on its own with ToF and camera", micro_duck_level},
+      {"microDuck", "Micro Duck", "The built walking robot (Pollen Robotics' design) on the networks it runs itself: roams on its own with ToF and camera", micro_duck_level},
       {"basic", "Basic", "Floor, sun and sky - a clean start", basic_level},
       {"empty", "Empty", "Nothing at all", empty_level},
   };
@@ -322,6 +323,7 @@ Level micro_duck_level() {
       if (j.target) j.target = base + j.target - 1;
     l.add(std::move(a));
   }
+  set_duck_robot(l, base, kBuiltDuck);   // (the duck that is built: its weight, its servos, the networks it runs)
   l.world.player = base;
   l.world.observer = true;  // watch it play: a free camera, and pick things up with the mouse / a finger
 

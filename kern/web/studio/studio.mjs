@@ -299,7 +299,7 @@ class StudioPage {
       viewportRect: i => self.views[i].el.getBoundingClientRect().toJSON(),
       get audio() { return self.audio ? {mode: self.audio.mode, rate: self.audio.rate, state: self.audio.context?.state, written: self.audio.written, consumed: self.audio.consumed, underruns: self.audio.underruns} : null; },
       importSoundFile: file => self.importSound(file),
-      packageHtml: async title => self.gameHtml(self.engine.command({cmd: "packageText"}).text, title),
+      packageHtml: async title => { const p = self.engine.command({cmd: "packageText"}); return self.gameHtml(p.text, title, p.networks); },
       frames: () => self.frameCount,
       // the page's view of the pointer lock (tests: what it believes when the lock comes and goes)
       get pointerLock() { const el = document.pointerLockElement; return {element: el ? (el === self.canvas ? "canvas" : el.tagName + (el.id ? "#" + el.id : "")) : null, changes: self.lockChanges || 0, locked: !!self.locked, releasing: !!self.releasingLock, relockAfterFullscreen: !!self.relockAfterFullscreen, relocked: !!self.relocked, immersive: !!self.immersiveView, fullscreen: !!document.fullscreenElement, focused: document.hasFocus()}; },
@@ -545,7 +545,7 @@ class StudioPage {
       case "saveProject": this.saveProject(); break;
       case "importTexture": $("#fileTexture").click(); break;
       case "packageGame":
-        if (a.text) this.packageGame(a.text, a.title);
+        if (a.text) this.packageGame(a.text, a.title, a.networks);
         else this.engine.command({cmd: "dialog", name: "export"});
         break;
       case "toggleDrawer": this.toggleDrawer(); break;
@@ -2747,14 +2747,20 @@ class StudioPage {
     if (r?.ok) this.toast(`Imported ${file.name}${this.state.selection.length ? " and applied it to the selection" : ""}`);
   }
 
-  async gameHtml(levelText, title) {
-    const sources = await moduleSources();
-    return buildGameHtml({sources, wasmBase64: this.wasmBase64(), levelText, title});
+  /** `files`: the networks the level's ducks walk on (packageText, "networks"); the game carries them. */
+  async gameHtml(levelText, title, files = []) {
+    const sources = await moduleSources(), networks = {};
+    for (const file of files) {
+      const bytes = await this.engine.networkBytes(file);
+      if (!bytes) throw Error(file + " (a network of the level's duck) could not be loaded");
+      networks[file] = toBase64(bytes);
+    }
+    return buildGameHtml({sources, wasmBase64: this.wasmBase64(), levelText, title, networks});
   }
 
-  async packageGame(levelText, title) {
+  async packageGame(levelText, title, networks) {
     try {
-      const html = await this.gameHtml(levelText, title);
+      const html = await this.gameHtml(levelText, title, networks);
       const file = (title || "game").replace(/[^\w.-]+/g, "_") + ".html";
       download(file, html, "text/html");
       const url = URL.createObjectURL(new Blob([html], {type: "text/html"}));

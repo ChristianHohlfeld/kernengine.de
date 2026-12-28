@@ -9,6 +9,7 @@
 
 #include "kern/api/c_api.h"
 #include "kern/studio/studio.h"
+#include "kern/game/servo.h"
 #include "kern/game/walker_policy.h"
 #include "kern/core/json.h"
 
@@ -166,13 +167,17 @@ KERN_EXPORT(kern_studio_pending_policies) const char* kern_studio_pending_polici
     for (const char* file : {"play.onnx"})
       if (!game::walker_policy(file)) list.push(file);
   // The networks of a robot built with other servos (ControllerComponent::servos: Kern's, kern/policies/).
+  auto of_robot = [&](std::string_view servos, std::string_view gait) {
+    for (const std::string& file : game::walker_network_files(servos, gait)) {
+      bool listed = false;
+      for (const json::Value& f : list.items()) listed = listed || f.as_string() == file;
+      if (!listed && !game::walker_policy(file)) list.push(file);
+    }
+  };
   for (const game::Actor& a : g_host->studio->level().actors)
-    if (a.controller && a.controller->mode == game::ControlMode::walker)
-      for (const std::string& file : game::walker_network_files(a.controller->servos)) {
-        bool listed = false;
-        for (const json::Value& f : list.items()) listed = listed || f.as_string() == file;
-        if (!listed && !game::walker_policy(file)) list.push(file);
-      }
+    if (a.controller && a.controller->mode == game::ControlMode::walker) of_robot(a.controller->servos, {});
+  // (the Lehrer's stage has the built duck, whatever the level has: what it stands on between two moves)
+  if (g_host->studio->trainer_open()) of_robot(game::kBuiltDuck, game::duck_robot_gait(game::kBuiltDuck));
   return answer(list);
 }
 

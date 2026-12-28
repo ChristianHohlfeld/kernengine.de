@@ -11,6 +11,8 @@
 import {tr, escHtml, toBase64} from "./game.mjs";
 
 /** The Lehrer's module: beside the deployed editor and the single-file build; the module page reads the repository's build. */
+/** The built duck's profile on mag (kern/servos): the robot of every level's duck and of kern_robotd (game::kBuiltDuck). */
+const BUILT_DUCK = "hd1910-chris";
 const TRAINER_WASM = /\/kern\/web\/studio\//.test(location.pathname) ? "../../../generated/kern_lehrer.wasm" : "./kern_lehrer.wasm";
 /** What the Lehrer's old page kept on this device: its learned motions {file: {name, file, duration}} here, their networks in IndexedDB "kern-lehrer". */
 const TRAINER_LEGACY = "kern-lehrer.motion-skills.v1";
@@ -710,12 +712,15 @@ export class Trainer {
   renderOffer() {
     const el = this.el, info = this.remoteInfo;
     const servos = info?.servos.length ? [...info.servos, ...info.ownServos.filter(n => !info.servos.includes(n))] : ["xl330"];
-    const keep = this.wantedServo || el.trServo.value || "xl330";
+    // (the built duck first: what every level has and kern_robotd drives - until another is chosen)
+    const built = servos.indexOf(BUILT_DUCK);
+    if (built > 0) servos.unshift(...servos.splice(built, 1));
+    const keep = this.wantedServo || (this.servoOffered ? el.trServo.value : BUILT_DUCK);
     if (this.run?.robot && !servos.includes(keep)) servos.push(keep);  // (a found run's robot stays what it is)
     el.trServo.innerHTML = servos.map(name => `<option value="${escHtml(name)}">${escHtml(name)}` +
-      `${name === "xl330" ? " · " + tr("Pollen's (default)") : info?.ownServos.includes(name) ? " · " + tr("own, measured") : ""}</option>`).join("");
+      `${name === BUILT_DUCK ? " · " + tr("the built Micro Duck") : name === "xl330" ? " · " + tr("Pollen's") : info?.ownServos.includes(name) ? " · " + tr("own, measured") : ""}</option>`).join("");
     el.trServo.value = servos.includes(keep) ? keep : servos.includes("xl330") ? "xl330" : servos[0];
-    if (info?.servos.length) this.wantedServo = null;
+    if (info?.servos.length) { this.wantedServo = null; this.servoOffered = true; }
   }
 
   /** The earlier trainings of `task` on mag a new one may go on from (their ids, newest first; the
@@ -814,7 +819,7 @@ export class Trainer {
       : task === "standup" ? "Its network gets the duck up (gait alpha). When it has passed, send it to the real duck below." : "");
     this.text(el.trRobotNote, !info ? "mag says which robots it trains for once it has answered."
       : !info.servos.length ? "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos."
-      : "For trainings on mag; on this device the Lehrer trains for Pollen's servos. Without a weight the training draws it from the range the servo's profile names.");
+      : "For trainings on mag; on this device the Lehrer trains the built Micro Duck. Without a weight the training draws it from the range the servo's profile names.");
     this.text(el.trChecksNote, trainerFill("mag checks the training's newest network every {0} iterations, on the robot it is trained for. When that many in a row have passed, mag ends the training; Iterations (under More) is then only the most it may take. Each checked network also goes to a branch of the repository (netz/...).", info?.checkEvery || "?"));
     this.text(el.trPlan, this.plan(task, info, run));
     el.trCompute.disabled = !!run || !!this.checkpointBusy;
@@ -995,9 +1000,9 @@ export class Trainer {
           const value = trainerNumber(el[id].value);
           if (value > 0) body[field] = value;
         }
-        // The robot (none named: Pollen's servos, the weight of the profile's range), the end by
+        // The robot (none named: a recipe's is Pollen's, a motion's the built duck), the end by
         // mag's checks, and the trainings it may go on from.
-        if (robot.servo !== "xl330") body.servo = robot.servo;
+        if (robot.servo !== "xl330" || task === "motion") body.servo = robot.servo;
         if (robot.mass !== null) body.robotMass = robot.mass;
         if (robot.toes !== null) body.robotToes = robot.toes;
         if (robot.head !== null) body.robotHead = robot.head;
@@ -1392,7 +1397,7 @@ export class Trainer {
     const cfg=data.config || record?.config || {};
     run.name=typeof cfg.task==="string"?cfg.task:data.taskKind;
     run.config={initStd:cfg.initStd,learningRate:cfg.learningRate};
-    run.robot={servo:typeof cfg.servo==="string"?cfg.servo:"xl330",mass:Number.isFinite(cfg.robotMass)?cfg.robotMass:null,toes:Number.isFinite(cfg.robotToes)?cfg.robotToes:null,head:Number.isFinite(cfg.robotHead)?cfg.robotHead:null,
+    run.robot={servo:typeof cfg.servo==="string"?cfg.servo:/^(motion|scenario):/.test(cfg.task||"")?BUILT_DUCK:"xl330",mass:Number.isFinite(cfg.robotMass)?cfg.robotMass:null,toes:Number.isFinite(cfg.robotToes)?cfg.robotToes:null,head:Number.isFinite(cfg.robotHead)?cfg.robotHead:null,
       passes:Number.isInteger(cfg.endAfterPasses)?cfg.endAfterPasses:0};
     run.seed=cfg.seed??"";
     run.label=data.taskKind;

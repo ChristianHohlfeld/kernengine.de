@@ -36,7 +36,7 @@ Level Twin::stage(const std::string& servos, f32 robot_mass, ActorId& figure, Ac
   l.world.ao_radius = 0.8f;           // the duck's scale (as its example level)
   l.world.shadow_distance = 10;
   ServoProfile profile;
-  const bool known = servo_profile_named(servos, profile);
+  const bool known = duck_robot_named(servos, profile);
   if (known && robot_mass > 0) profile.robot_mass = robot_mass;
   // The ghost: the simulated robot, everything of it touching the floor as on the real one. Told what
   // the real robot's servos are told (set_walker_targets): no network of its own runs.

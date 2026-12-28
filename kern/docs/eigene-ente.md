@@ -261,15 +261,14 @@ Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--
 ## 9. Netz auf die Ente
 
 **Zu kopieren ist nichts.** `kern_robotd` trägt die Netze für diese Ente in sich und läuft ohne Zutun
-in der **Gangart velstand** (seit 18.12.2026): ein Netz, das Kerns Lehrer für HD-1910 trainiert hat
-(`kern/policies/velstand_hd1910.onnx`). Es läuft, steht, fällt geschützt und steht aus jeder Lage auf
-(docs/walker.md, „velstand für die HD-1910“: in der Simulation 40 von 40 Würfen, läuft 0,22 m/s bei 0,3).
-Im Panel steht unter „Laufen (Kern-Regler)“ die Gangart **velstand**; „Pause beim Hochheben“ bleibt auf
-„automatisch“, das heißt unter velstand: an.
+in der **Gangart alpha** (seit 27.12.2026), auf denselben Dateien wie die simulierte Ente (docs/walker.md, „Eine Ente,
+überall“): das Laufnetz (`velocity_hd1910.onnx`) und das Aufsteh-Netz (`standup_hd1910_heavy.onnx`), beide vom Lehrer für
+HD-1910 trainiert, das zweite mit dem schweren Kopf (in der Simulation 40 von 40 Würfen, läuft 0,25 m/s bei 0,3). Im
+Panel steht unter „Laufen (Kern-Regler)“ die Gangart **alpha**; „Pause beim Hochheben“ bleibt auf „automatisch“: an im
+Stand, aus, solange das Laufnetz läuft.
 
-Die andere Gangart, **alpha_walking + alpha_stand**, ist ebenso eingebaut: das Laufnetz
-(`velocity_hd1910.onnx`) und das Aufsteh-Netz (`standup_hd1910.onnx`), beide vom Lehrer für HD-1910
-trainiert. Dort bleibt die Pause beim Hochheben im Stand an und ist aus, solange das Laufnetz läuft.
+Die andere Gangart, **velstand**, ist ebenso eingebaut: ein Netz für alles (`velstand_hd1910.onnx`). Mit einem Kopf ab
+etwa 380 g kippt es in der Simulation nach hinten (Schritt 8). Dort ist die Pause beim Hochheben immer an.
 
 **Ein neueres Netz** (Schritt 8) kommt unter dem Namen seiner Rolle auf die Ente (`velstand.onnx`,
 `alpha_walking.onnx` oder `alpha_stand.onnx`) und hat dann Vorrang vor dem eingebauten, zum Beispiel:
@@ -333,9 +332,9 @@ er auf – dann laden, nicht weiter versuchen), die Start-Checkliste in der Übe
 
 1. Panel → „Roboter-Log“ → „Aufnehmen“.
 2. **Start** auf der Karte oben (dasselbe wie „Laufen (Kern-Regler)“ → „Laufen“ mit allen Schiebereglern auf 0;
-   Gangart velstand ist die Voreinstellung, Schritt 9). Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
+   Gangart alpha ist die Voreinstellung, Schritt 9). Die Ente richtet sich eine Sekunde lang in die Grundpose auf; ohne Boden unter den Füßen
    bewegt das Netz die Beine, dann erkennt der Regler, dass sie gehalten wird (unter den Reglern steht
-   „held“, in der Simulation nach 4,4 s; unter alpha nach 1,1 s), und die Beine gehen in die
+   „held“, in der Simulation nach 1,1 s; unter velstand nach 4,4 s), und die Beine gehen in die
    Haltepose und stehen still. Erwartet: danach kein Zittern, kein Brummen, kein Servo über 50 °C, die
    Füße parallel. Zittert ein Gelenk: „Alle loslassen“, Nullpunkt und Richtung dieses Gelenks prüfen
    (Schritt 5). Bleibt „held“ aus und die Beine suchen weiter: Regler stoppen – ob eine aufgehängte
