@@ -33,7 +33,7 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 
 - Box3D wird nur über `kern/third_party/box3d/kern-armature.patch` geändert.
 - **Ein laufendes Training auf mag wird nicht angefasst** (Chris, 27.12.2026: „Is inakzeptabel so“, zwei Läufe gingen an einem
-  Morgen verloren). Bis der Lauf `2e3a6e38` (Aufstehen, `hd1910-chris`) zu Ende ist: `kern/servos/hd1910-chris.json` und seine
+  Morgen verloren). Bis der Lauf `3b8c5827` (Laufen, `hd1910-chris`) zu Ende ist: `kern/servos/hd1910-chris.json` und seine
   Stufe in `mag-auftrag.json` nicht ändern – der Updater, der heute auf mag steht, würde ihn sonst ersetzen. Danach wartet jedes
   Release von selbst, bis ein Lauf fertig ist (`kern/docs/lehrer-mag.md`, „Während der Auftrag trainiert“).
 - Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI und
