@@ -208,6 +208,8 @@ if "startFrom" in order:
     job["startFrom"] = order["startFrom"]             # the network it begins as (lehrer_remote.py: Pollen's alpha_stand)
 if "curriculumFrom" in order:
     job["curriculumFrom"] = order["curriculumFrom"]   # where its curricula stand as it begins (kern_lehrer --lehrplan-ab)
+if "cleanShare" in order:
+    job["cleanShare"] = order["cleanShare"]           # the share of its episodes on the clean robot (--sauber-anteil)
 print(json.dumps({"job": job, "name": order["name"]}))
 PY
   )"; then

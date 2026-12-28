@@ -39,6 +39,11 @@ struct Recipe {
   /// push_ramp at full strength from the start, as Pollen's velocity recipe has them).
   bool push_ramp = true;
   f32 push_scale(i32 iteration) const;
+  /// The share of the training's episodes on the clean robot (kern_lehrer --sauber-anteil): no varied build, servos or
+  /// sensors, no shoves - the robot the checks judge and the Studio and kern_robotd's virtual duck run. Pollen's
+  /// recipes have none (0): every episode is varied, and a network may then need that variation to set off from a still
+  /// stand - it never meets a still duck whose readings are clean (docs/lehrer.md, "Anlaufen aus dem Stand").
+  f32 clean_share = 0;
   /// Behaviour cloning from frozen teachers after every PPO update (distill.h; Pollen's velstand): its
   /// settings. The teachers themselves are networks the training is given (kern_lehrer --lehrer-stand,
   /// --lehrer-lauf), not part of the recipe.
@@ -65,6 +70,9 @@ std::unique_ptr<Task> make_task(const Recipe& recipe);
 Recipe recipe_for(const std::string& task);
 /// Environment number `index` of a run seeded with `seed`: its seed depends on (seed, index) only.
 std::unique_ptr<DuckEnv> make_env(const Recipe& recipe, u64 seed, i32 index);
+/// A training's environment: make_env, with the recipe's share of clean episodes (Recipe::clean_share). The checks
+/// and the trainer's probes of the clean robot use make_env.
+std::unique_ptr<DuckEnv> make_training_env(const Recipe& recipe, u64 seed, i32 index);
 /// Before iteration `iteration`: the task's curricula and the shoves.
 void prepare_env(DuckEnv& env, const Recipe& recipe, i32 iteration);
 /// A learner for `recipe`, warm-started as it says. nullptr when the warm start is not possible.

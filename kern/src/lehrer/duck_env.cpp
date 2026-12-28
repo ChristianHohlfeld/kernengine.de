@@ -37,6 +37,8 @@ const std::vector<const char*>& varied_quantities() {
       "encoder_bias", "imu_mount", "imu_lag", "sensor_delay", "gyro_noise", "gravity_noise", "joint_pos_noise", "joint_vel_noise",
       // the shoves
       "push", "push_interval",
+      // an episode on the clean robot (Recipe::clean_share)
+      "clean_episode",
       // the velocity recipe's commands (velocity.cpp): the twist, its standing, forward-only and
       // turn-in-place envs, the head's and the body's pose
       "twist_command", "standing_env", "forward_env", "turn_in_place_env", "head_command", "body_command",
@@ -103,6 +105,12 @@ void DuckEnv::reset() {
     reset_push_scale_ = push_scale;
     reset_carry_ = task_->carried();
     replay_progress_.clear(); replay_push_.clear(); replay_actions_.clear();
+  }
+  // (one draw per episode, and only for a training with clean episodes: a run without them draws as before)
+  if (clean_share > 0) {
+    if (varied_ < 0) varied_ = task_->randomize ? 1 : 0;
+    task_->randomize = varied_ == 1 && !(rng_.uniform() < clean_share);
+    if (varied_ == 1 && !task_->randomize) note_varied("clean_episode");
   }
   const Task::Start s = task_->reset(rng_);
   game::Level l = task_->randomize && task_->gear_play() ? impl_->base_play : impl_->base;
@@ -288,15 +296,11 @@ void DuckEnv::observe() {
       obs_[static_cast<std::size_t>(6 + j)] += bias_[j] + rng_.uniform(-n.joint_pos, n.joint_pos);
       obs_[static_cast<std::size_t>(20 + j)] += rng_.uniform(-n.joint_vel, n.joint_vel);
     }
-    // What the built robot's own chain adds (the episode's first reading counts as the ones before it).
-    if (servo.sensor_filter > 0) {
-      for (std::size_t i = 0; i < 3; ++i) {
-        const f32 now_read = obs_[i], a = step_ > 0 ? gyro_before_[0][i] : now_read, b = step_ > 0 ? gyro_before_[1][i] : now_read;
-        obs_[i] = max_of(min_of(a, b), min_of(max_of(a, b), now_read));
-        gyro_before_[0][i] = b;
-        gyro_before_[1][i] = now_read;
-      }
-    }
+  }
+  // The built robot's own IMU chain (game::median_of_three: the gyro, as kern_robotd feeds it): on the clean robot too - it
+  // belongs to the robot, not to the randomisation. In training it filters the noisy readings, as the robot's decoder does.
+  if (servo.sensor_filter > 0) game::median_of_three(obs_.data(), imu_before_, step_ > 0);
+  if (task_->randomize) {
     if (sensor_lag_ > 0) {
       const std::size_t held = static_cast<std::size_t>(sensor_lag_) + 1;
       if (sensed_.size() != held) sensed_.assign(held, {});

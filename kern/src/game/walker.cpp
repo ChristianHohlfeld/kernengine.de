@@ -1348,6 +1348,7 @@ void GameWorld::create_walkers() {
     w->voice_rng = w->voice_seed | 1u;
     w->rollers = a.controller->rollers;
     w->servos = a.controller->servos;
+    if (ServoProfile robot; duck_robot_named(w->servos, robot)) w->imu_median = robot.sensor_filter > 0;
     // (a robot without a velstand of its own walks on its pair: walker_has_network)
     w->alpha_gait = a.controller->gait == "alpha" || !walker_has_network(w->servos, "velstand.onnx");
     w->robot_actions = a.controller->actions == "robot";
@@ -2583,6 +2584,8 @@ void GameWorld::drive_walkers(f32 h) {
       const Vec3 gravity = qi.rotate({0, 0, -1});
       obs[0] = gyro.x; obs[1] = gyro.y; obs[2] = gyro.z;
       obs[3] = gravity.x; obs[4] = gravity.y; obs[5] = gravity.z;
+      // The robot's own IMU chain, simulated (a fed robot's readings have been through the real one)
+      if (w.imu_median && !w.fed) median_of_three(obs, w.imu_before, w.imu_readings++ > 0);
       f32 speed[kJoints];
       for (i32 j = 0; j < kJoints; ++j) {
         obs[6 + j] = (w.fed ? w.feed.joint[j] : encoder_angle(physics_, w.joint[j]->joint, w.script_timing && w.joint[j]->play)) - kDuckLinks[j + 1].home;

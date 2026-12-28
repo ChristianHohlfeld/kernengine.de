@@ -172,8 +172,9 @@ und 5 mm über dem des Modells, 24 Würfe in beliebiger Lage, 12 s:
 Danach 12 s Laufen (16 Würfe, 400 g): alpha ohne Sturz 16 von 16 mit 0,21 m/s, velstand 2 von 16. **Mit schwerem Kopf also die
 Gangart „alpha“ wählen** (Roboter-Panel). Verspätete Messwerte allein (2 Takte, Kopf 360 g) werfen unter diesem Regler keine
 der beiden um; im strengeren Zufall des Trainings (Stöße, Nullpunkte, IMU schief montiert) kosten sie viel, darum trainiert das
-Profil mit bis zu 0,04 s (`sensorDelayMax`) und dem Median des Daemons (`sensorFilter`). An der gebauten Ente ist beides nicht
-gemessen: weder ihr Kopf noch die Verspätung.
+Profil mit bis zu 0,04 s (`sensorDelayMax`) und dem Median des Daemons (`sensorFilter`). Dieser Median wirkt wie im Daemon auf
+den Kreisel, den das Netz bekommt. Seit dem 28.12.2026 gilt er auch auf der sauberen Ente der Prüfung und im Studio (docs/lehrer.md,
+„Anlaufen aus dem Stand“). An der gebauten Ente ist beides nicht gemessen: weder ihr Kopf noch die Verspätung.
 
 „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
 und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).

@@ -68,6 +68,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Rauschen der Beobachtung | Gyro ±0,03, Schwerkraft ±0,01, Winkel ±0,001, Gelenkgeschwindigkeit ±0,25 | dieselben `Unoise` |
 | Einbau der IMU | bis 6° um eine zufällige Achse je Episode | `IMU_ORIENTATION_RANDOMIZATION_ANGLE` |
 | Latenz der IMU | 0 oder 1 Takt | (Kern) |
+| Saubere Episoden | ein Anteil ohne jede Variation, wenn das Rezept ihn verlangt (`--sauber-anteil`, auf mag `cleanShare`; „Anlaufen aus dem Stand“, unten) | (Kern) |
 
 Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
 
@@ -391,6 +392,44 @@ kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorw�
   den eigenen Befehlen des Rezepts: 32 Episoden zu je 20 s (`--episodes` mehr). Ausgegeben werden Stürze,
   wie lange es stand, Selbstkontakt-Ticks und wie gut es den Befehlen folgt: mittlerer Fehler der
   Geschwindigkeit (in seiner Blickrichtung) und der Drehrate, jeweils neben dem mittleren Befehl.
+
+### Anlaufen aus dem Stand
+
+Die saubere Ente der Prüfung ist dieselbe wie im Studio und die virtuelle Ente des Daemons: Sie steht still, ohne
+Streuung, ohne Stoß. Im Training kam sie bis 28.12.2026 nie vor – jede Episode war gestreut. Der Lauf `3b8c5827`
+(`hd1910-chris`, ab `velocity_hd1910`, Lehrpläne ab 2000) zeigt, was daraus werden kann. Gemessen wurde mit mags
+sauberen Berichten und mit Sonden auf den Netzen der Runden 500, 1000 und 1500:
+
+- **Drehen aus dem Stand verlor das Netz bei Runde 125 und bekam es nicht wieder.** Das gilt auf der sauberen Ente
+  bei jedem Kopf von 295 bis 425 g und ±15 mm, mit und ohne Median und mit einem Stoß von 0,02 m/s. Nach 2 s Laufen
+  dreht Runde 1500 dagegen mit 0,66 rad/s, und auf den gestreuten Enten des Trainings dreht sie in 18 bis 22 von
+  32 Episoden. An der Belohnung liegt es nicht: Bei Befehl Drehen bringt Drehen 8,8 je Sekunde, Stehen 7,4.
+- **Vorwärts aus dem Stand flackerte:** In den Berichten war es abwechselnd da und weg, in den Prüfungen 500, 1000
+  und 1500 jeweils weg. Ein Anstoß genügt dafür: Rauschen der Gelenkgeschwindigkeit wie im Training (±0,25), ein
+  Stoß von 0,02 m/s oder der Median des Kreisels. Je mit 15 oder 16 von 16 sauberen Würfen lief Runde 1500 dann 0,17
+  bis 0,20 m/s. `velocity_hd1910` läuft und dreht in jedem dieser Fälle.
+
+Das Netz setzt sich also nur in Gang, wenn die Ente gestreut ist; den stillen, sauberen Zustand hat das Training
+nie gezeigt. Dazu kommen die übersprungenen Lehrpläne (`curriculumFrom` 2000): Kopf- und Ruckstrafe wirken ab der
+ersten Runde voll. Pollen beschreibt in `microduck_velocity_env_cfg.py` (b02fdea), wie ein zu strenger Kopfterm ein Netz
+bis Runde 300 ganz zum Stehen brachte („Standing still scored higher, so it stood still“). Darum kommen diese Terme
+dort erst mit den Lehrplänen. Seit dem 28.12.2026:
+
+1. Der Median des Kreisels gehört zur Ente (`ServoProfile::sensor_filter`, `game::median_of_three`), so wie
+   `kern_robotd` dem Netz den Kreisel gibt. Die Schwerkraft gibt er ungefiltert: Er reicht dem Regler die Lage
+   (`ImuData::quat`), und der Regler rechnet die Schwerkraft daraus. Der Median wirkt im Training, auf der sauberen
+   Ente der Prüfung und im Studio (`WalkerBrain::imu_median`). Bis dahin glättete nur das Training, und nur gestreut.
+   Die Prüfung behält Ablauf und Grenzen. Ihre Ente bekommt die Sensorkette der echten, nur bei einem Profil mit
+   `sensorFilter` (`hd1910-chris`).
+2. Ein Anteil der Trainings-Episoden läuft auf der sauberen Ente (`Recipe::clean_share`, `kern_lehrer
+   --sauber-anteil`, auf mag `cleanShare`). `DuckEnv::reset` zieht ihn je Episode.
+
+Der Median allein macht Runde 1500 nicht gangbar, drehen tut sie damit nicht. Was trägt, zeigen die Vergleichsläufe
+des Dauerauftrags (`mag-auftrag.json`):
+- A: Lehrpläne von vorn, ein Fünftel sauber.
+- C: Lehrpläne von vorn, ohne saubere Episoden.
+- B: Lehrpläne ab 2000, ein Fünftel sauber.
+- D: Pollens Weg von null.
 
 ## 11. Aufstehen nach Pollens Rezept (`standup`, `standup.cpp`)
 

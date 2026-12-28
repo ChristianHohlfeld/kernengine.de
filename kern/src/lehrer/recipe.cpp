@@ -139,6 +139,12 @@ std::unique_ptr<DuckEnv> make_env(const Recipe& recipe, u64 seed, i32 index) {
   return env;
 }
 
+std::unique_ptr<DuckEnv> make_training_env(const Recipe& recipe, u64 seed, i32 index) {
+  auto env = make_env(recipe, seed, index);
+  env->clean_share = recipe.clean_share;
+  return env;
+}
+
 void prepare_env(DuckEnv& env, const Recipe& recipe, i32 iteration) {
   const i32 stage = iteration + recipe.curriculum_start;
   env.task().progress(stage);
@@ -201,6 +207,10 @@ std::string recipe_text(const Recipe& r) {
   out += line;
   for (i32 it : {0, 300, 499, 500, 1000}) {
     std::snprintf(line, sizeof line, " push@%d %a", it, r.push_scale(it));
+    out += line;
+  }
+  if (r.clean_share > 0) {   // (a recipe without clean episodes reads as before)
+    std::snprintf(line, sizeof line, " clean %a", r.clean_share);
     out += line;
   }
   // (the profile as its file has it, on one line)
