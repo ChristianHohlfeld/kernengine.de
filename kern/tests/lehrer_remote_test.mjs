@@ -413,11 +413,11 @@ console.log("Checkpoint archive integrity and section framing passed");
   const info={build:"b".repeat(40),workers:56,gpuRequired:true,tasks:["jump","stand","velocity","standup"],checkedTasks:["velocity","standup"],
     checkEvery:500,servos:["xl330","hd1910","hd1910-b"],ownServos:["hd1910-chris"],envsMax:73};
   const offer=trainerOffer("https://mag.test:8443",info);
-  assert.deepEqual(offer,{url:"https://mag.test:8443",tasks:info.tasks,checkedTasks:info.checkedTasks,checkEvery:500,servos:info.servos,ownServos:info.ownServos,workers:56,envsMax:73,balance:false,head:false});
+  assert.deepEqual(offer,{url:"https://mag.test:8443",tasks:info.tasks,checkedTasks:info.checkedTasks,checkEvery:500,servos:info.servos,ownServos:info.ownServos,workers:56,envsMax:73,balance:false,head:false,headPlace:false});
   // (a mag of before these fields, and one that answers nonsense: nothing is offered beyond the motion)
-  assert.deepEqual(trainerOffer("u",{build:"b".repeat(40),workers:56,gpuRequired:true}),{url:"u",tasks:[],checkedTasks:[],checkEvery:0,servos:[],ownServos:[],workers:56,envsMax:0,balance:false,head:false});
+  assert.deepEqual(trainerOffer("u",{build:"b".repeat(40),workers:56,gpuRequired:true}),{url:"u",tasks:[],checkedTasks:[],checkEvery:0,servos:[],ownServos:[],workers:56,envsMax:0,balance:false,head:false,headPlace:false});
   assert.deepEqual(trainerOffer("u",{tasks:["velocity","<b>",7],checkedTasks:["velocity","jump"],servos:"hd1910",ownServos:["../x","ok-1"],workers:-1,envsMax:1.5,checkEvery:"500"}),
-    {url:"u",tasks:["velocity"],checkedTasks:["velocity"],checkEvery:0,servos:[],ownServos:["ok-1"],workers:0,envsMax:0,balance:false,head:false});
+    {url:"u",tasks:["velocity"],checkedTasks:["velocity"],checkEvery:0,servos:[],ownServos:["ok-1"],workers:0,envsMax:0,balance:false,head:false,headPlace:false});
   // (the upper bounds are Pollen's: docs/lehrer-mag.md "Stufen", docs/lehrer.md sections 10 and 11)
   assert.deepEqual(Object.fromEntries(Object.entries(TRAINER_RECIPES).map(([task,r])=>[task,r.iterations])),{velocity:50000,standup:15000,velstand:10000});
   const docs=fs.readFileSync(new URL("../docs/lehrer-mag.md",import.meta.url),"utf8");

@@ -1814,7 +1814,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     check(await until(() => !!mag.posted), "a duck's weights: Start posts the training" + (mag.refused.length ? " (refused: " + mag.refused.join(" | ") + ")" : ""));
     const job = mag.posted || {};
     check(job.task === "velocity" && job.servo === "hd1910-chris" && job.robotMass === 0.782 && job.robotHead === 0.42 && job.robotHeadForward === -0.005 &&
-          job.robotHeadUp === 0.005 && job.goOnFrom === undefined, "a duck's weights: the job is for the duck as it is set: " + JSON.stringify({...job, id: undefined, build: undefined}));
+          job.robotHeadUp === 0.005 && job.goOnFrom === undefined && job.envs === 73 && job.iterations === 50000, "a duck's weights: the job is for the duck as it is set: " + JSON.stringify({...job, id: undefined, build: undefined}));
     check(errors.length === 0, "a duck's weights: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
     await ctx.close();
   }

@@ -367,7 +367,7 @@ function trainerOffer(url, data) {
   const tasks = names(data?.tasks, /^[a-z_]{1,40}$/);
   return {url, tasks, checkedTasks: names(data?.checkedTasks, /^[a-z_]{1,40}$/).filter(t => tasks.includes(t)), checkEvery: whole(data?.checkEvery, 0),
     servos: names(data?.servos, /^[a-z0-9-]{1,32}$/), ownServos: names(data?.ownServos, /^[a-z0-9-]{1,32}$/),
-    workers: whole(data?.workers, 0), envsMax: whole(data?.envsMax, 0), balance: data?.balance === true, head: data?.head === true};
+    workers: whole(data?.workers, 0), envsMax: whole(data?.envsMax, 0), balance: data?.balance === true, head: data?.head === true, headPlace: data?.headPlace === true};
 }
 
 export class Trainer {
@@ -714,6 +714,8 @@ export class Trainer {
       const data = await this.remoteRequest({remote: {url}}, "/v1/info");
       if (this.remoteAsked !== url) return;
       this.remoteInfo = trainerOffer(url, data);
+      // (set for a duck before mag had answered - its address typed after: the recipe's bound and mag's ducks)
+      if (this.forDuck && !this.run) this.applyDefaults();
     } catch {
       if (this.remoteAsked !== url) return;  // (not reachable now: what was known of this mag stays)
     }
