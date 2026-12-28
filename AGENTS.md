@@ -310,13 +310,13 @@ hatte sie noch an). Offen: sie auf der gebauten Ente trainieren (`spielen.cpp`),
    - Der Kreisel geht überall durch den Median, wie der Daemon ihn dem Netz gibt (`game::median_of_three`): im Training,
      in der Prüfung und im Studio. Die Schwerkraft gibt der Daemon ungefiltert (er reicht die Lage).
    - `cleanShare` (`--sauber-anteil`) legt einen Teil der Episoden auf die saubere Ente.
-   Der Dauerauftrag ersetzt `3b8c5827`. Zuerst laufen drei Vergleiche ab `velocity_hd1910` zu je 500 Runden:
-   - A: Lehrpläne von vorn, ein Fünftel sauber
-   - C: Lehrpläne von vorn, ohne saubere Episoden
-   - B: Lehrpläne ab 2000, ein Fünftel sauber
-   Danach D: von null wie Pollen, bis 3 Prüfungen in Folge bestehen (ab Runde 2000). Chris: „kein Problem, wenn wir von
-   vorne trainieren“. Ein Vergleich, der besser ist, wird mit `goOnFrom` fortgesetzt. Bis dahin fährt alpha
-   `velocity_hd1910.onnx`. Chris: „zu viel Schwung direkt
+   Der Dauerauftrag ersetzte `3b8c5827` zuerst durch Vergleiche zu 500 Runden ab `velocity_hd1910`. A (Lehrpläne von
+   vorn, ein Fünftel sauber, Lauf `3d6b8f77`) endete bei Runde 500 ohne Prüfung: Im Stand drehte die Ente 0,61 rad/s,
+   vorwärts lief sie 0,01 m/s. Solche Läufe enden mitten in den Lehrplänen und haben kein Ende, das sich prüfen lässt.
+   Das verstößt gegen die Arbeitsweise oben. Seit dem 28.12.2026 abends ersetzt der Auftrag C (`fb25cae1`) und B
+   durch Pollens Rezept 1:1 auf dieser Ente: von null, Streuung 1,0, Lehrpläne von Runde 0, kein Warmstart, keine
+   sauberen Episoden, mit dem Median des Kreisels wie im Daemon. Der Lauf endet nach 3 bestandenen Prüfungen in Folge
+   ab Runde 2000, höchstens nach 10 000 Runden. Bis dahin fährt alpha `velocity_hd1910.onnx`. Chris: „zu viel Schwung direkt
    nach hinten – jedes Mal“ – die Simulation zeigt es: Kopf wieder am Boden, nachdem sie stand, bei velstand in 16 von 64, beim
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
    stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den

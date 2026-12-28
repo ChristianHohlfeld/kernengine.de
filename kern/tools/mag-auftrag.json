@@ -1,5 +1,5 @@
 {
-  "replaces": "3b8c5827",
+  "replaces": "fb25cae1",
   "stufen": [
     {
       "name": "Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; beginnt als Pollens alpha_stand und lernt nach Pollens Aufsteh-Rezept auf dieser Ente weiter; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden)",
@@ -62,35 +62,9 @@
       "envsTotal": 4096,
       "seed": 1,
       "goOnFrom": false,
-      "startFrom": "velocity_hd1910",
-      "initStd": 0.2,
-      "name": "Laufen für Chris' gebaute Micro Duck mit schwerem Kopf, Vergleich C: Lehrpläne von vorn, ohne saubere Episoden (4096 Enten; beginnt als der eingebaute HD-1910-Läufer; 500 Runden)",
-      "iterations": 500,
-      "note": "28.12.2026: Lauf 3b8c5827 (diese Ente, ab velocity_hd1910, Lehrpläne ab 2000) verlor bei Runde 125 das Drehen aus dem Stand und lief vorwärts aus dem Stand nur zeitweise; die Prüfungen 500, 1000, 1500 fielen durch (vorwärts 0, drehen 0). Gemessen (docs/lehrer.md, 'Anlaufen aus dem Stand'): auf der gestreuten Ente dreht und läuft Runde 1500, auf der stillen, sauberen Ente der Prüfung nicht - die kam im Training nie vor. Seit diesem Stand geht der Kreisel überall durch den Median, wie der Daemon ihn dem Netz gibt (die Schwerkraft gibt er ungefiltert), und cleanShare legt einen Anteil der Episoden auf die saubere Ente. Vergleichsläufe zu 500 Runden trennen die Ursachen: mags saubere Berichte alle 25 Runden zeigen, ob die Ente aus dem Stand vorwärts geht und dreht. Der beste wird danach weiter trainiert (goOnFrom)."
-    },
-    {
-      "task": "velocity",
-      "servo": "hd1910-chris",
-      "envsTotal": 4096,
-      "seed": 1,
-      "goOnFrom": false,
-      "startFrom": "velocity_hd1910",
-      "initStd": 0.2,
-      "name": "Laufen für Chris' gebaute Micro Duck mit schwerem Kopf, Vergleich B: Lehrpläne ab Runde 2000, ein Fünftel der Episoden auf der sauberen Ente (4096 Enten; beginnt als der eingebaute HD-1910-Läufer; 500 Runden)",
-      "iterations": 500,
-      "curriculumFrom": 2000,
-      "cleanShare": 0.2,
-      "note": "28.12.2026: Lauf 3b8c5827 (diese Ente, ab velocity_hd1910, Lehrpläne ab 2000) verlor bei Runde 125 das Drehen aus dem Stand und lief vorwärts aus dem Stand nur zeitweise; die Prüfungen 500, 1000, 1500 fielen durch (vorwärts 0, drehen 0). Gemessen (docs/lehrer.md, 'Anlaufen aus dem Stand'): auf der gestreuten Ente dreht und läuft Runde 1500, auf der stillen, sauberen Ente der Prüfung nicht - die kam im Training nie vor. Seit diesem Stand geht der Kreisel überall durch den Median, wie der Daemon ihn dem Netz gibt (die Schwerkraft gibt er ungefiltert), und cleanShare legt einen Anteil der Episoden auf die saubere Ente. Vergleichsläufe zu 500 Runden trennen die Ursachen: mags saubere Berichte alle 25 Runden zeigen, ob die Ente aus dem Stand vorwärts geht und dreht. Der beste wird danach weiter trainiert (goOnFrom)."
-    },
-    {
-      "task": "velocity",
-      "servo": "hd1910-chris",
-      "envsTotal": 4096,
-      "seed": 1,
-      "goOnFrom": false,
-      "name": "Laufen für Chris' gebaute Micro Duck mit schwerem Kopf, Vergleich D: von null wie Pollen (Streuung 1,0, Lehrpläne von vorn, ohne saubere Episoden; 4096 Enten; endet nach 3 bestandenen Netzen in Folge ab Runde 2000, höchstens 10000 Runden)",
+      "name": "Laufen für Chris' gebaute Micro Duck mit schwerem Kopf, von null nach Pollens Rezept (Streuung 1,0, Lehrpläne von vorn, ohne saubere Episoden; 4096 Enten; endet nach 3 bestandenen Netzen in Folge ab Runde 2000, höchstens 10000 Runden)",
       "iterations": 10000,
-      "note": "28.12.2026: Lauf 3b8c5827 (diese Ente, ab velocity_hd1910, Lehrpläne ab 2000) verlor bei Runde 125 das Drehen aus dem Stand und lief vorwärts aus dem Stand nur zeitweise; die Prüfungen 500, 1000, 1500 fielen durch (vorwärts 0, drehen 0). Gemessen (docs/lehrer.md, 'Anlaufen aus dem Stand'): auf der gestreuten Ente dreht und läuft Runde 1500, auf der stillen, sauberen Ente der Prüfung nicht - die kam im Training nie vor. Seit diesem Stand geht der Kreisel überall durch den Median, wie der Daemon ihn dem Netz gibt (die Schwerkraft gibt er ungefiltert), und cleanShare legt einen Anteil der Episoden auf die saubere Ente. Vergleichsläufe zu 500 Runden trennen die Ursachen: mags saubere Berichte alle 25 Runden zeigen, ob die Ente aus dem Stand vorwärts geht und dreht. Der beste wird danach weiter trainiert (goOnFrom). D ist Pollens eigener Weg (microduck_rl: von null, init_std 1,0) auf dieser Ente; Pollen schreibt in microduck_velocity_env_cfg.py (b02fdea), ein zu strenger Kopfterm habe ein Netz bis Runde 300 ganz zum Stehen gebracht, darum kommen Kopf- und Ruckstrafe erst mit den Lehrplänen. Chris 28.12.: „Für mich ist kein Problem, wenn wir von vorne trainieren. Hauptsache es funktioniert endlich.“ Ab Runde 2000 sind die Lehrpläne durch.",
+      "note": "28.12.2026 abends: Diese Stufe ist Pollens Rezept 1:1 auf dieser Ente (microduck_rl: von null, init_std 1,0, Lehrpläne von Runde 0, kein Warmstart, keine sauberen Episoden), mit dem Median des Kreisels, wie ihn der Daemon dem Netz gibt. Sie ersetzt die Vergleichsläufe C und B: Läufe zu 500 Runden enden mitten in den Lehrplänen (die laufen bis 2000) und ohne Prüfung - ihr Ende lässt sich nicht prüfen, und A zeigte bei Runde 500 nur den frühen Einbruch (dreht im Stand 0,61 rad/s, vorwärts 0,01 m/s), den auch ae27c2f9 hatte. Das widerspricht AGENTS.md (jedes Training hat ein Ende, das sich prüfen lässt; Rechenzeit nicht verbrennen; nach Pollens Rezepten 1:1). Ende: 3 bestandene Prüfungen in Folge ab Runde 2000, wenn die Lehrpläne durch sind; höchstens 10000 Runden. 28.12.2026: Lauf 3b8c5827 (diese Ente, ab velocity_hd1910, Lehrpläne ab 2000) verlor bei Runde 125 das Drehen aus dem Stand und lief vorwärts aus dem Stand nur zeitweise; die Prüfungen 500, 1000, 1500 fielen durch (vorwärts 0, drehen 0). Gemessen (docs/lehrer.md, 'Anlaufen aus dem Stand'): auf der gestreuten Ente dreht und läuft Runde 1500, auf der stillen, sauberen Ente der Prüfung nicht - die kam im Training nie vor. Seit diesem Stand geht der Kreisel überall durch den Median, wie der Daemon ihn dem Netz gibt (die Schwerkraft gibt er ungefiltert), und cleanShare legt einen Anteil der Episoden auf die saubere Ente. Vergleichsläufe zu 500 Runden trennen die Ursachen: mags saubere Berichte alle 25 Runden zeigen, ob die Ente aus dem Stand vorwärts geht und dreht. Der beste wird danach weiter trainiert (goOnFrom). D ist Pollens eigener Weg (microduck_rl: von null, init_std 1,0) auf dieser Ente; Pollen schreibt in microduck_velocity_env_cfg.py (b02fdea), ein zu strenger Kopfterm habe ein Netz bis Runde 300 ganz zum Stehen gebracht, darum kommen Kopf- und Ruckstrafe erst mit den Lehrplänen. Chris 28.12.: „Für mich ist kein Problem, wenn wir von vorne trainieren. Hauptsache es funktioniert endlich.“ Ab Runde 2000 sind die Lehrpläne durch.",
       "endAfterPasses": 3,
       "endNotBefore": 2000
     }
