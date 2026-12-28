@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 #include "internal.h"
 #include "kern/game/geometry.h"
@@ -299,6 +300,11 @@ constexpr SectionDef kSections[] = {
     {"audio", "Audio Source", kAudio, std::size(kAudio), false},
 };
 
+// Details › Weight and centre of mass (Studio::duck_section): the ranges of its fields, in grams and millimetres.
+constexpr f64 kDuckMassMinG = 1000.0 * game::kDuckBuildMassMin, kDuckMassMaxG = 1000.0 * game::kDuckBuildMassMax;
+constexpr f64 kDuckHeadMinG = 1000.0 * game::kDuckBuildHeadMin, kDuckHeadMaxG = 1000.0 * game::kDuckBuildHeadMax;
+constexpr f64 kDuckPlaceMm = 1000.0 * game::kDuckBuildHeadPlace;
+
 /// Value at a dotted path ("material.color", "0.radius").
 const json::Value* at_path(const json::Value& root, std::string_view path) {
   const json::Value* v = &root;
@@ -556,6 +562,8 @@ json::Value Studio::details_json() const {
     }
     sections.push(std::move(s));
   }
+  // The duck the primary actor is a part of: its weights and where they sit (duck_section).
+  if (json::Value s = duck_section(p.id); s.is_object()) sections.push(std::move(s));
   d.set("sections", std::move(sections));
   // Components that can be added.
   json::Value add = json::Value::array();
@@ -601,6 +609,50 @@ json::Value Studio::details_json() const {
   return d;
 }
 
+// A Micro Duck's weight and centre of mass, in grams and millimetres (Details › Weight): what the duck weighs as it is
+// built, its robot's beside it (the reset), and where its centre of mass sits standing in its home pose (duck_balance) -
+// the viewport shows it as it moves (sync_duck_mass). Edits: set_duck_property.
+json::Value Studio::duck_section(ActorId id) const {
+  const ActorId trunk = game::micro_duck_trunk_of(level_, id);
+  const game::Actor* t = trunk ? level_.find(trunk) : nullptr;
+  game::ServoProfile own, robot;
+  if (!t || !game::duck_build_of(*t->controller, own) || !game::duck_robot_named(t->controller->servos, robot)) return {};
+  const game::DuckBalance b = game::duck_balance(own), rb = game::duck_balance(robot);
+  json::Value s = json::Value::object();
+  s.set("id", "duckBuild");
+  s.set("label", "Weight and centre of mass");
+  s.set("closed", closed_sections_.count("duckBuild") > 0);
+  json::Value fields = json::Value::array();
+  const auto field = [&](const char* path, const char* label, f64 lo, f64 hi, f64 step, const char* unit, f64 value, f64 reset) {
+    json::Value f = json::Value::object();
+    f.set("path", path);
+    f.set("label", label);
+    f.set("type", "number");
+    f.set("min", lo);
+    f.set("max", hi);
+    f.set("step", step);
+    f.set("unit", unit);
+    f.set("slider", true);
+    f.set("value", std::round(value / step) * step);
+    f.set("reset", std::round(reset / step) * step);
+    fields.push(std::move(f));
+  };
+  field("duck.mass", "Weight", kDuckMassMinG, kDuckMassMaxG, 1, "g", game::duck_build_mass(own) * 1000, game::duck_build_mass(robot) * 1000);
+  field("duck.head", "Of it the head (neck, head, beak)", kDuckHeadMinG, kDuckHeadMaxG, 1, "g", b.head * 1000, rb.head * 1000);
+  field("duck.headForward", "Head's centre of mass: forward", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_forward * 1000, robot.robot_head_forward * 1000);
+  field("duck.headUp", "Head's centre of mass: up", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_up * 1000, robot.robot_head_up * 1000);
+  json::Value where = json::Value::object();
+  where.set("type", "info");
+  where.set("label", "Centre of mass (standing)");
+  char text[96];
+  const f64 ahead = (b.com - 0.5 * (b.heel + b.toe)) * 1000;
+  std::snprintf(text, sizeof text, "%.0f mm %s the soles' middle, %.0f mm high", std::fabs(ahead), ahead >= 0 ? "in front of" : "behind", b.height * 1000);
+  where.set("value", text);
+  fields.push(std::move(where));
+  s.set("fields", std::move(fields));
+  return s;
+}
+
 json::Value Studio::world_json() const {
   json::Value d = json::Value::object();
   json::Value sections = json::Value::array();
@@ -631,6 +683,7 @@ json::Value Studio::world_json() const {
 
 bool Studio::set_property(const std::string& path, const json::Value& value, const std::string& transaction) {
   if (path.rfind("world.", 0) == 0 || path == "level.name") return set_world_property(path, value, transaction);
+  if (path.rfind("duck.", 0) == 0) return set_duck_property(path, value, transaction);
   if (selection_.empty()) return false;
   std::string label = "Edit " + path.substr(path.find_last_of('.') == std::string::npos ? 0 : path.find_last_of('.') + 1);
   std::string error;
@@ -696,6 +749,47 @@ bool Studio::set_property(const std::string& path, const json::Value& value, con
       ++changed_actors;
     }
     return changed_actors > 0;
+  });
+  coalesce_.clear();
+  transaction_.clear();
+  if (!ok && !error.empty()) report(error, "error");
+  return ok;
+}
+
+// One of the duck's weights (duck_section; grams, millimetres) on the duck the primary actor is a part of. A value its robot
+// has too is no longer the duck's own: the level keeps only what differs (and a reset gives the robot's back).
+bool Studio::set_duck_property(const std::string& path, const json::Value& value, const std::string& transaction) {
+  const ActorId trunk = game::micro_duck_trunk_of(level_, primary());
+  if (!trunk) return false;
+  f64 n = value.is_number() ? value.as_number() : value.is_string() ? std::strtod(value.as_string().c_str(), nullptr) : NAN;
+  if (!std::isfinite(n)) { report("not a number", "error"); return false; }
+  std::string error;
+  coalesce_ = "d:" + path + "," + std::to_string(trunk);
+  transaction_ = transaction;
+  const bool ok = edit("Edit the duck's weight", [&](game::Level& l) {
+    game::Actor* t = l.find(trunk);
+    game::ServoProfile robot;
+    if (!t || !t->controller || !game::duck_robot_named(t->controller->servos, robot)) return false;
+    game::ControllerComponent& k = *t->controller;
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    // (as the field shows it: grams and millimetres, within the field's range)
+    // (within half a step of the robot's - the field's reset - is the robot's)
+    const auto own = [&](f32& slot, f64 lo, f64 hi, f64 step, f32 robots) {
+      const f64 v = std::clamp(n, lo, hi);
+      slot = std::fabs(v - robots * 1000.0) <= 0.5 * step ? nan : static_cast<f32>(v / 1000);
+    };
+    if (path == "duck.mass") own(k.robot_mass, kDuckMassMinG, kDuckMassMaxG, 1, game::duck_build_mass(robot));
+    else if (path == "duck.head") own(k.robot_head, kDuckHeadMinG, kDuckHeadMaxG, 1, game::duck_balance(robot).head);
+    else if (path == "duck.headForward") own(k.robot_head_forward, -kDuckPlaceMm, kDuckPlaceMm, 0.5, robot.robot_head_forward);
+    else if (path == "duck.headUp") own(k.robot_head_up, -kDuckPlaceMm, kDuckPlaceMm, 0.5, robot.robot_head_up);
+    else { error = "unknown duck setting " + path; return false; }
+    // (what it is then must be a Micro Duck: a head it can carry, a trunk that keeps its board and battery)
+    game::ServoProfile built;
+    game::duck_build_of(k, built);
+    built.robot_mass = game::duck_build_mass(built);
+    if (built.robot_head <= 0) built.robot_head = game::duck_balance(built).head;
+    if (std::string why; !game::duck_head_fits(built, &why)) { error = why; return false; }
+    return game::set_duck_build(l, trunk);
   });
   coalesce_.clear();
   transaction_.clear();

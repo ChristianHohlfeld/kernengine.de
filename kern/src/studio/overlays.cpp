@@ -7,6 +7,8 @@
 #include <unordered_set>
 
 #include "internal.h"
+#include "kern/game/servo.h"
+#include "kern/game/walker.h"
 #include "kern/studio/studio.h"
 
 namespace kern::studio {
@@ -280,6 +282,55 @@ void Studio::sync_debug_lines() {
   upload_lines(joints_mesh_, p, c, layer::joints, false);
 }
 
+// The selected Micro Duck's centre of mass, as Box3D carries it: every link's mass at its centre of mass, where the link is
+// now (in Simulate and Play as it moves). A yellow ball for the whole duck with a plumb line to the floor under it - over
+// its soles it stands, beside them it falls - and a smaller blue one for its head (neck, head, beak). Drawn over the duck.
+void Studio::sync_duck_mass() {
+  std::vector<f32> p, c;
+  const ActorId trunk = game::micro_duck_trunk_of(level_, primary());
+  Vec3 whole{}, head{};
+  f32 mass = 0, head_mass = 0, floor = 1e30f;
+  for (i32 i = 0; trunk && i < game::kMicroDuckLinks; ++i) {
+    const game::Actor* a = level_.find(trunk + static_cast<ActorId>(i));
+    Mat4 m;
+    if (!a || !a->body || !(a->body->mass > 0) || !world_->actor_matrix(a->id, m)) continue;
+    const Vec3 at = m.transform_point(a->body->center_of_mass);
+    whole = whole + at * a->body->mass;
+    mass += a->body->mass;
+    if (game::micro_duck_head_link(i)) { head = head + at * a->body->mass; head_mass += a->body->mass; }
+    if (Aabb b; world_->actor_bounds(a->id, b)) floor = min_of(floor, b.min.z);
+  }
+  if (mass > 0 && head_mass > 0) {
+    const f32 s = game::kWalkerScale;
+    const auto ball = [&](Vec3 o, f32 r, Vec3 col) {
+      circle(p, c, o, {1, 0, 0}, {0, 1, 0}, r, col, 24);
+      circle(p, c, o, {1, 0, 0}, {0, 0, 1}, r, col, 24);
+      circle(p, c, o, {0, 1, 0}, {0, 0, 1}, r, col, 24);
+      for (Vec3 d : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}) line(p, c, o - d * (r * 0.5f), o + d * (r * 0.5f), col);
+    };
+    const Vec3 kWhole{1.0f, 0.84f, 0.1f}, kHead{0.35f, 0.8f, 1.0f};
+    const Vec3 o = whole * (1.0f / mass);
+    ball(o, 0.009f * s, kWhole);
+    ball(head * (1.0f / head_mass), 0.006f * s, kHead);
+    if (floor < o.z) {
+      const Vec3 under{o.x, o.y, floor};
+      // (a dashed plumb line, a ring where it meets the floor)
+      const i32 dashes = 12;
+      for (i32 k = 0; k < dashes; ++k)
+        if (k % 2 == 0) line(p, c, lerp(o, under, static_cast<f32>(k) / dashes), lerp(o, under, static_cast<f32>(k + 1) / dashes), kWhole);
+      circle(p, c, under, {1, 0, 0}, {0, 1, 0}, 0.012f * s, kWhole, 32);
+      line(p, c, under - Vec3{0.006f * s, 0, 0}, under + Vec3{0.006f * s, 0, 0}, kWhole);
+      line(p, c, under - Vec3{0, 0.006f * s, 0}, under + Vec3{0, 0.006f * s, 0}, kWhole);
+    }
+  }
+  upload_lines(duck_mass_mesh_, p, c, layer::icons, true);
+}
+
+bool Studio::duck_mass_shown() const {
+  const Mesh* m = duck_mass_mesh_ ? r_->mesh(duck_mass_mesh_) : nullptr;
+  return m && m->visible;
+}
+
 void Studio::sync_bounds() {
   bool want = false;
   for (const Viewport& v : views_) want |= v.visible && v.flags.bounds;
@@ -360,6 +411,7 @@ void Studio::sync_overlays() {
     sync_icons();
     sync_debug_lines();
     sync_bounds();
+    sync_duck_mass();
   }
   any_wireframe_ = false;
   for (const Viewport& v : views_) any_wireframe_ |= v.visible && v.mode == ViewMode::wireframe && (prefs_.layout != Layout::single || v.index == active_view_);

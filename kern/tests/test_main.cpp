@@ -18646,6 +18646,94 @@ TEST(studio_a_duck_becomes_the_robot_with_its_servos_and_networks) {
       if (back[i] != built[i]) { std::printf("  differs at %zu: %s | %s\n", i, back.substr(i > 80 ? i - 80 : 0, 200).c_str(), built.substr(i > 80 ? i - 80 : 0, 200).c_str()); break; }
 }
 
+// A duck's own weights (Details › Weight and centre of mass; ControllerComponent::robot_mass, robot_head, robot_head_forward,
+// robot_head_up): in grams and millimetres, on its bodies by the law training builds a duck with (set_micro_duck_servos of
+// the robot with them), saved with the level only where they differ from the robot's, a reset gives the robot's back, one
+// undo step each, another robot leaves nothing of them. The viewport shows its centre of mass.
+TEST(studio_a_duck_gets_its_own_weights) {
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"new","template":"microDuck"})")["ok"].as_bool());
+  game::ActorId duck = 0;
+  for (const game::Actor& a : f.s->level().actors)
+    if (a.controller && a.controller->mode == game::ControlMode::walker) duck = a.id;
+  CHECK(duck != 0);
+  const std::string built = game::to_text(f.s->level());
+  CHECK(built.find("robotHead") == std::string::npos);
+  // (a leg is selected: the duck it belongs to is the one)
+  CHECK(game::micro_duck_trunk_of(f.s->level(), duck + 12) == duck && game::micro_duck_trunk_of(f.s->level(), duck) == duck);
+  const auto select = [&](std::initializer_list<game::ActorId> ids) {
+    json::Value c = json::Value::object(), list = json::Value::array();
+    c.set("cmd", "select");
+    for (game::ActorId id : ids) list.push(static_cast<f64>(id));
+    c.set("ids", std::move(list));
+    f.s->command(c);
+  };
+  select({duck + 12});
+  const auto section = [&] {
+    const json::Value st = f.s->state();
+    for (const json::Value& s : st["details"]["sections"].items()) if (s["id"].as_string() == "duckBuild") return s;
+    return json::Value();
+  };
+  const auto field = [&](const char* path) {
+    const json::Value s = section();
+    if (s.is_object()) for (const json::Value& x : s["fields"].items()) if (x["path"].as_string() == path) return x;
+    return json::Value();
+  };
+  CHECK(section().is_object());
+  CHECK(field("duck.mass")["value"].as_number() == 782 && field("duck.mass")["reset"].as_number() == 782);
+  CHECK(field("duck.head")["value"].as_number() == 380 && field("duck.headForward")["value"].as_number() == -5);
+  CHECK(field("duck.headUp")["value"].as_number() == 5 && field("duck.mass")["slider"].as_bool());
+  const auto link_mass = [&](bool head) {
+    f32 m = 0;
+    for (i32 i = 0; i < game::kMicroDuckLinks; ++i)
+      if (game::micro_duck_head_link(i) == head) m += f.s->level().find(duck + static_cast<game::ActorId>(i))->body->mass;
+    return m;
+  };
+  const f32 s3 = game::kWalkerScale * game::kWalkerScale * game::kWalkerScale;
+  CHECK(std::fabs(link_mass(true) / s3 - 0.38f) < 1e-4f);
+  // Its head 420 g, its centre of mass 10 mm further forward: the bodies are those of the robot with these numbers.
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.head","value":420})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.headForward","value":5})")["ok"].as_bool());
+  const game::ControllerComponent& k = *f.s->level().find(duck)->controller;
+  CHECK(k.robot_head == 0.42f && k.robot_head_forward == 0.005f && std::isnan(k.robot_mass) && std::isnan(k.robot_head_up));
+  game::Level expect = f.s->level();
+  game::ServoProfile p = game::built_duck_profile();
+  p.robot_head = 0.42f;
+  p.robot_head_forward = 0.005f;
+  game::set_micro_duck_servos(expect, duck, p);
+  for (i32 i = 0; i < game::kMicroDuckLinks; ++i) {
+    const game::BodyComponent& got = *f.s->level().find(duck + static_cast<game::ActorId>(i))->body, &want = *expect.find(duck + static_cast<game::ActorId>(i))->body;
+    CHECK(got.mass == want.mass && got.center_of_mass == want.center_of_mass && std::memcmp(got.inertia, want.inertia, sizeof got.inertia) == 0);
+  }
+  CHECK(std::fabs(link_mass(true) / s3 - 0.42f) < 1e-4f && std::fabs((link_mass(true) + link_mass(false)) / s3 - 0.782f) < 1e-4f);
+  CHECK(field("duck.head")["value"].as_number() == 420 && field("duck.head")["reset"].as_number() == 380);
+  // Saved with the level, read back the same.
+  game::Level reread;
+  CHECK(game::from_text(game::to_text(f.s->level()), reread));
+  CHECK(reread.find(duck)->controller->robot_head == 0.42f && std::isnan(reread.find(duck)->controller->robot_mass));
+  // A head the duck cannot carry is refused, nothing changes.
+  CHECK(!f.cmd(R"({"cmd":"set","path":"duck.head","value":700})")["ok"].as_bool());
+  CHECK(f.s->level().find(duck)->controller->robot_head == 0.42f);
+  // One undo step each; the reset (the robot's value) is the robot's again.
+  CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
+  CHECK(std::isnan(f.s->level().find(duck)->controller->robot_head_forward));
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.head","value":380})")["ok"].as_bool());
+  CHECK(game::to_text(f.s->level()) == built);
+  // Another robot: nothing of the duck's own weights stays.
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.mass","value":900})")["ok"].as_bool());
+  select({duck});
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"hd1910"})")["ok"].as_bool());
+  CHECK(std::isnan(f.s->level().find(duck)->controller->robot_mass));
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"hd1910-heavy"})")["ok"].as_bool());
+  CHECK(game::to_text(f.s->level()) == built);
+  // Its centre of mass is drawn over it (and nothing without a duck selected).
+  f.frames(2);
+  CHECK(f.s->duck_mass_shown());
+  select({});
+  f.frames(2);
+  CHECK(!f.s->duck_mass_shown());
+}
+
 TEST(micro_duck_walks_and_gets_up_on_the_lehrers_networks) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   const LehrersWalkingNetwork ours;

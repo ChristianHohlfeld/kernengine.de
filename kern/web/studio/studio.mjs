@@ -1611,7 +1611,7 @@ class StudioPage {
     switch (f.type) {
       case "number":
       case "integer":
-        if (f.min != null && f.max != null && f.max - f.min <= 1 && f.min >= 0) {
+        if (f.min != null && f.max != null && (f.slider || (f.max - f.min <= 1 && f.min >= 0))) {
           editor = `<div class="slider-row"><input type="range" ${attrs} min="${f.min}" max="${f.max}" step="${f.step || 0.01}" value="${f.value ?? 0}">${num(f.value)}</div>`;
         } else editor = num(f.value);
         scrub = true;

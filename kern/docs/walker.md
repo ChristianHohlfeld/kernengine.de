@@ -592,6 +592,28 @@ trainiert sind (`walker_policy_of`, `kRobotNetworks` in `walker_policy.cpp`; das
 Ein neues bestandenes Netz für einen Roboter kommt in `kern/policies` und in diese Tabelle; Studio, Spiel und
 `kern_robotd` nehmen dann dasselbe. Test `studio_a_duck_becomes_the_robot_with_its_servos_and_networks`.
 
+### Gewicht und Schwerpunkt einer Ente (Details › Weight and centre of mass)
+
+Ist eine Ente ausgewählt (auch nur ein Bein von ihr), zeigt Details einen Abschnitt mit vier Reglern:
+
+- ihr ganzes Gewicht (g)
+- was davon der Kopf mit Hals und Schnabel wiegt (g)
+- wo dessen Schwerpunkt sitzt, nach vorn und nach oben (mm vom Modell)
+
+Darunter steht, wo der Schwerpunkt der ganzen Ente im Stand liegt. Jeder Regler hat den Wert ihres Roboters als
+Zurücksetzen. Ein eigener Wert steht im Level (`robotMass`, `robotHead`, `robotHeadForward`, `robotHeadUp` am Controller),
+und zwar nur, wo er vom Roboter abweicht. Ein anderer Roboter setzt die Werte zurück.
+
+Die Werte gehen über `set_duck_build` auf die Körper, nach demselben Gesetz, mit dem das Training eine Ente baut
+(`set_micro_duck_servos`): Masse, Schwerpunkt und Trägheit jedes Glieds. Box3D rechnet damit wie mit jedem Körper.
+Was mehr in den Kopf geht, fehlt dem Rumpf. Einen Kopf, den die Ente nicht tragen kann, weist der Editor ab
+(`duck_head_fits`).
+
+Im Viewport zeichnet der Editor den Schwerpunkt der ausgewählten Ente über sie: eine gelbe Kugel für die ganze Ente,
+mit einem Lot auf den Boden (über den Sohlen steht sie, daneben fällt sie), und eine blaue für den Kopf. Beide sind aus
+den Körpern berechnet, wie sie gerade liegen, also auch in Simulate und Play. So zeigt sich mit Play, ob die Ente mit
+diesen Werten steht oder fällt. Test `studio_a_duck_gets_its_own_weights`.
+
 *[gemessen 13.12.2026]* Pollens Stresstest (40 Würfe aus 0,5 m, beliebige Lage, ein Seed), Regler wie am
 Roboter (`actions: robot`), danach 10 s Laufbefehl 0,3 m/s, dann ein Stoß von 1,5 / 0,8 m/s (fünfmal der
 des Trainings):

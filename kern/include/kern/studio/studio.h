@@ -375,6 +375,9 @@ class Studio {
   /// token (one slider drag, one scrub) form a single undo step.
   bool set_property(const std::string& path, const json::Value& value, const std::string& transaction = {});
   bool set_world_property(const std::string& path, const json::Value& value, const std::string& transaction = {});
+  /// A Micro Duck's weight (Details › Weight and centre of mass: "duck.mass", "duck.head" in g, "duck.headForward",
+  /// "duck.headUp" in mm) on the duck the primary actor is a part of.
+  bool set_duck_property(const std::string& path, const json::Value& value, const std::string& transaction = {});
   bool add_component(const std::string& type);
   bool remove_component(const std::string& type, i32 index);
   void keep_simulation_changes();
@@ -487,6 +490,11 @@ class Studio {
   void sync_icons();
   void sync_debug_lines();
   void sync_bounds();
+  void sync_duck_mass();
+ public:
+  /// Is the selected duck's centre of mass drawn (sync_duck_mass)?
+  bool duck_mass_shown() const;
+ private:
   void sync_wireframe();
   u32 upload_lines(u32& id, const std::vector<f32>& positions, const std::vector<f32>& colors, u32 layers, bool on_top = false);
   // panels
@@ -543,6 +551,7 @@ class Studio {
   struct { u32 viewport = 0; f32 w = 0, h = 0; ActorId walker = 0; } robot_view_;  // the robot camera last drawn (css px)
   json::Value details_json() const;
   json::Value world_json() const;
+  json::Value duck_section(ActorId id) const;   // (details_json: the duck an actor is a part of)
   json::Value catalog_json() const;
   /// The standard materials (game::material_presets) as the Content Drawer shows them, group by group.
   json::Value materials_json() const;
@@ -761,7 +770,7 @@ class Studio {
   u32 grid_mesh_ = 0;
   i64 grid_cell_x_ = 1 << 30, grid_cell_y_ = 1 << 30;
   f32 grid_level_ = -1;
-  u32 selection_mesh_ = 0, icons_mesh_ = 0, debug_mesh_ = 0, joints_mesh_ = 0, bounds_mesh_ = 0;
+  u32 selection_mesh_ = 0, icons_mesh_ = 0, debug_mesh_ = 0, joints_mesh_ = 0, bounds_mesh_ = 0, duck_mass_mesh_ = 0;
   Camera play_camera_;
   bool play_camera_valid_ = false;
   std::vector<u32> wireframe_meshes_;

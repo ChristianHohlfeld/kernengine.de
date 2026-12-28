@@ -358,13 +358,12 @@ Vec3 duck_head_shift(const ServoProfile& p, f32 total) {
   const f32 more = whole / (kDuckLinks[kHeadLink].mass * duck_link_factor(kHeadLink, total, p.robot_head));
   return {p.robot_head_forward * more, 0, p.robot_head_up * more};
 }
-// What a robot nothing is drawn for weighs with this profile: weighed, the middle of the range, or the model's (0).
+}  // namespace
+
 f32 duck_build_mass(const ServoProfile& p) {
   if (p.robot_mass > 0) return p.robot_mass;
   return p.robot_mass_max > p.robot_mass_min ? 0.5f * (p.robot_mass_min + p.robot_mass_max) : 0.0f;
 }
-
-}  // namespace
 
 // The ends of the soles in the home pose (world x, the soles on the ground).
 void duck_sole_ends(f32& heel, f32& toe) {
@@ -668,8 +667,43 @@ bool set_duck_robot(Level& level, ActorId trunk, std::string_view name) {
   t->controller->servos = std::string(name);
   t->controller->gait = duck_robot_gait(name);
   t->controller->actions = name == kBuiltDuck ? "robot" : "training";
+  // (another robot: its own weights, nothing of the duck's before)
+  const ControllerComponent fresh;
+  t->controller->robot_mass = fresh.robot_mass;
+  t->controller->robot_head = fresh.robot_head;
+  t->controller->robot_head_forward = fresh.robot_head_forward;
+  t->controller->robot_head_up = fresh.robot_head_up;
   set_micro_duck_servos(level, trunk, p);
   return true;
+}
+
+bool duck_build_of(const ControllerComponent& k, ServoProfile& out) {
+  if (!duck_robot_named(k.servos, out)) return false;
+  if (std::isfinite(k.robot_mass)) out.robot_mass = k.robot_mass;
+  if (std::isfinite(k.robot_head)) out.robot_head = k.robot_head;
+  if (std::isfinite(k.robot_head_forward)) out.robot_head_forward = k.robot_head_forward;
+  if (std::isfinite(k.robot_head_up)) out.robot_head_up = k.robot_head_up;
+  return true;
+}
+
+bool set_duck_build(Level& level, ActorId trunk) {
+  const Actor* t = level.find(trunk);
+  ServoProfile p;
+  if (!t || !t->controller || t->controller->mode != ControlMode::walker || !duck_build_of(*t->controller, p)) return false;
+  set_micro_duck_servos(level, trunk, p);
+  return true;
+}
+
+static_assert(kLinkCount == kMicroDuckLinks);
+
+bool micro_duck_head_link(i32 link) { return duck_head_link(link); }
+
+ActorId micro_duck_trunk_of(const Level& level, ActorId id) {
+  for (i32 k = 0; k < kMicroDuckLinks && id > static_cast<ActorId>(k); ++k) {
+    const Actor* t = level.find(id - static_cast<ActorId>(k));
+    if (t && t->controller && t->controller->mode == ControlMode::walker) return t->id;
+  }
+  return 0;
 }
 
 std::vector<Actor> micro_duck_sock_actors() {

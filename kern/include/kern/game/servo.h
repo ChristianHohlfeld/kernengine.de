@@ -22,6 +22,8 @@
 
 namespace kern::game {
 
+struct ControllerComponent;   // (kern/game/level.h)
+
 /// The IMU chain of ServoProfile::sensor_filter, where it is simulated (the Studio's controller, the Lehrer's ducks): the
 /// gyro (reading[0..2]) becomes the median of its last three readings, as kern_robotd feeds it to the walking network.
 /// Gravity is not filtered there: the daemon feeds the controller the attitude (robot::ImuData::quat, not its filtered
@@ -234,6 +236,25 @@ bool duck_robot_named(std::string_view name, ServoProfile& out);
 bool set_duck_robot(Level& level, ActorId trunk, std::string_view name);
 /// The gait a robot walks on when nobody chose one: "alpha" for the built duck - kern_robotd's default -, else "velstand".
 const char* duck_robot_gait(std::string_view name);
+
+/// A duck's own weights (ControllerComponent::robot_mass, robot_head, robot_head_forward, robot_head_up) lie within these:
+/// its whole weight and its head's (kg), and where the head's centre of mass sits from the model's (m, either way).
+inline constexpr f32 kDuckBuildMassMin = 0.4f, kDuckBuildMassMax = 1.5f, kDuckBuildHeadMin = 0.15f, kDuckBuildHeadMax = 0.7f;
+inline constexpr f32 kDuckBuildHeadPlace = 0.03f;
+/// The robot a duck is (ControllerComponent::servos) with the duck's own weights on it. False: no robot of that name.
+bool duck_build_of(const ControllerComponent& controller, ServoProfile& out);
+/// Puts the duck `trunk`'s weights on its bodies: its robot's with its own on them (duck_build_of), by the law a trained
+/// duck is built with (set_micro_duck_servos) - Box3D takes each link's mass, centre of mass and inertia from there.
+/// False: no walker there, or no robot Kern knows.
+bool set_duck_build(Level& level, ActorId trunk);
+/// What a duck of this robot weighs as it is built: weighed, the middle of the range it may weigh, or the model's (0).
+f32 duck_build_mass(const ServoProfile& profile);
+/// The links of a Micro Duck (trunk, the 14 joints' links, the beak): actors trunk ... trunk + kMicroDuckLinks - 1.
+inline constexpr i32 kMicroDuckLinks = 16;
+/// The duck an actor of `level` is a part of: its trunk, the actor with the walker's controller; 0: none.
+ActorId micro_duck_trunk_of(const Level& level, ActorId id);
+/// Is link `link` (0 the trunk ... kMicroDuckLinks - 1) a part of the head: neck, head or beak (ServoProfile::robot_head)?
+bool micro_duck_head_link(i32 link);
 
 std::string to_json(const ServoProfile& p);
 bool servo_profile_from_json(std::string_view text, ServoProfile& out, std::string* error = nullptr);

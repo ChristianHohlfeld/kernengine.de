@@ -12,6 +12,7 @@
 #pragma once
 
 #include "kern/logic/logic.h"
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -254,6 +255,11 @@ struct ControllerComponent {
   bool kern_extras = false;
   // Its servos' command latency (real seconds; the device profile, game/servo.h).
   f32 servo_delay = 0.02f;
+  // This duck as it is built, where it differs from its robot (`servos`; game::duck_build_of, set_duck_build): its whole
+  // weight and its head's with neck and beak (kg), and where the head's centre of mass sits from the model's (m, forward
+  // and up). NaN: the robot's own. The editor sets them (Details › Weight); another robot sets them back.
+  f32 robot_mass = std::numeric_limits<f32>::quiet_NaN(), robot_head = std::numeric_limits<f32>::quiet_NaN();
+  f32 robot_head_forward = std::numeric_limits<f32>::quiet_NaN(), robot_head_up = std::numeric_limits<f32>::quiet_NaN();
 };
 
 enum class WeaponKind : u8 { rifle, pistol, shotgun, sniper };
