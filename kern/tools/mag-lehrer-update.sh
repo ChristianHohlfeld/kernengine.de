@@ -198,6 +198,9 @@ if "robotToes" in order:
     job["robotToes"] = order["robotToes"]   # ... and what of it stands on the front ends of its soles, kg (--zehen)
 if "robotHead" in order:
     job["robotHead"] = order["robotHead"]   # ... and what of it the head is, kg (--kopf)
+for key in ("robotHeadForward", "robotHeadUp"):
+    if key in order:
+        job[key] = order[key]               # ... and where its centre of mass sits, m (--kopf-vor, --kopf-hoch)
 if "endAfterPasses" in order:
     job["endAfterPasses"] = order["endAfterPasses"]   # it ends after so many passed networks in a row (mag-bericht.sh)
 if "endNotBefore" in order:

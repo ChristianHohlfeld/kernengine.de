@@ -283,8 +283,8 @@ void Studio::sync_debug_lines() {
 }
 
 // The selected Micro Duck's centre of mass, as Box3D carries it: every link's mass at its centre of mass, where the link is
-// now (in Simulate and Play as it moves). A yellow ball for the whole duck with a plumb line to the floor under it - over
-// its soles it stands, beside them it falls - and a smaller blue one for its head (neck, head, beak). Drawn over the duck.
+// now (in Simulate and Play as it moves). A magenta ball for the whole duck with a plumb line to the floor under it - over
+// its soles it stands, beside them it falls - and a smaller white one for its head (neck, head, beak). Drawn over the duck.
 void Studio::sync_duck_mass() {
   std::vector<f32> p, c;
   const ActorId trunk = game::micro_duck_trunk_of(level_, primary());
@@ -308,7 +308,7 @@ void Studio::sync_duck_mass() {
       circle(p, c, o, {0, 1, 0}, {0, 0, 1}, r, col, 24);
       for (Vec3 d : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}) line(p, c, o - d * (r * 0.5f), o + d * (r * 0.5f), col);
     };
-    const Vec3 kWhole{1.0f, 0.84f, 0.1f}, kHead{0.35f, 0.8f, 1.0f};
+    const Vec3 kWhole{1.0f, 0.25f, 0.85f}, kHead{0.95f, 0.95f, 0.95f};   // (beside the orange outline and the gizmo's axes)
     const Vec3 o = whole * (1.0f / mass);
     ball(o, 0.009f * s, kWhole);
     ball(head * (1.0f / head_mass), 0.006f * s, kHead);

@@ -330,7 +330,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","goOnFrom","startFrom","curriculumFrom","cleanShare","endAfterPasses","endNotBefore"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","robotHeadForward","robotHeadUp","goOnFrom","startFrom","curriculumFrom","cleanShare","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -405,6 +405,14 @@ def validate(data, build, workers):
         if mass is None or type(head) not in (int,float) or not math.isfinite(head) or not 0 < head < mass:
             raise ValueError("invalid robotHead")
         cfg["robotHead"] = head
+    # ... and where the head's centre of mass sits against the model's, forward and up (m; kern_lehrer --kopf-vor,
+    # --kopf-hoch take mm): the editor's duck as it is set (Details > Weight and centre of mass).
+    for key in ("robotHeadForward","robotHeadUp"):
+        place = data.get(key)
+        if place is not None:
+            if type(place) not in (int,float) or not math.isfinite(place) or not abs(place) <= 0.06:
+                raise ValueError("invalid "+key)
+            cfg[key] = place
     # Another training whose learner goes on in this one (kern_lehrer --weiter-von): the job it is
     # (as a job that goes on from one keeps it), or the jobs it may be (as it is asked for:
     # POST /v1/jobs picks among them, carry_from).
@@ -699,6 +707,9 @@ class Job:
                             for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf"),("curriculumFrom","--lehrplan-ab"),("cleanShare","--sauber-anteil")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
+                            for field,flag in (("robotHeadForward","--kopf-vor"),("robotHeadUp","--kopf-hoch")):
+                                if field in cfg:
+                                    cmd += [flag,repr(cfg[field]*1000)]   # (mm)
                             # One's own servo is its profile file (validate: the name is one of this checkout's), copied into the
                             # job at its first start: a training keeps the robot it began with. Its checkpoint holds the ducks of
                             # that robot - with the checkout's profile changed under it, it could not go on (27.12.2026).
@@ -969,7 +980,7 @@ class Handler(BaseHTTPRequestHandler):
             # them it checks and how often, the robots (the servos by name, one's own by their profiles here), and
             # the ducks a worker may have.
             self.reply(200,dict(build=server.build,service=server.service,program=server.program,workers=server.workers,gpuRequired=True,
-                                balance=True,head=True,tasks=list(TASKS),checkedTasks=list(CHECKED_TASKS),checkEvery=CHECK_EVERY,servos=list(SERVOS),ownServos=own_servos(),
+                                balance=True,head=True,headPlace=True,tasks=list(TASKS),checkedTasks=list(CHECKED_TASKS),checkEvery=CHECK_EVERY,servos=list(SERVOS),ownServos=own_servos(),
                                 envsMax=max(1,DUCKS//server.workers)));return
         with server.job_lock:
             job=server.job

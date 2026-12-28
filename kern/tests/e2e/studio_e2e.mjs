@@ -1675,7 +1675,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
       if (request.headers()["x-kern-lehrer"] !== "1") return reply(403, {error: "forbidden"});
       mag.requests.push(request.method() + " " + path);
       if (path === "/v1/info") return reply(200, {build: await build(), workers: 56, gpuRequired: true, tasks: ["jump", "stand", "velocity", "standup", "velstand"],
-        checkedTasks: ["velocity", "standup", "velstand"], checkEvery: 500, balance: true, servos: ["xl330", "hd1910", "hd1910-b"], ownServos: ["hd1910-chris"], envsMax: 73});
+        checkedTasks: ["velocity", "standup", "velstand"], checkEvery: 500, balance: true, head: true, headPlace: true, servos: ["xl330", "hd1910", "hd1910-b"], ownServos: ["hd1910-chris"], envsMax: 73});
       if (path === "/v1/current") return mag.job ? reply(200, mag.job) : reply(404, {error: "no MAG training job"});
       if (path === "/v1/jobs" && request.method() === "GET") return reply(200, {jobs: [
         {id: earlier, state: "stopped", taskKind: "velocity", name: "velocity", total: 50000, iteration: 19500, network: true, current: false, started: 1765000000},
@@ -1683,7 +1683,8 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
       if (path === "/v1/jobs" && request.method() === "POST") {
         // What the service's validate() takes of a job (lehrer_remote.py), as far as the panel sets it.
         const body = request.postDataJSON(), bad = [];
-        if (Object.keys(body).some(k => !["id", "build", "task", "iterations", "envs", "seed", "initStd", "learningRate", "servo", "robotMass", "robotToes", "robotHead", "goOnFrom", "endAfterPasses", "endNotBefore"].includes(k))) bad.push("fields");
+        if (Object.keys(body).some(k => !["id", "build", "task", "iterations", "envs", "seed", "initStd", "learningRate", "servo", "robotMass", "robotToes", "robotHead", "robotHeadForward", "robotHeadUp", "goOnFrom", "endAfterPasses", "endNotBefore"].includes(k))) bad.push("fields");
+        for (const k of ["robotHeadForward", "robotHeadUp"]) if (body[k] !== undefined && !(typeof body[k] === "number" && Math.abs(body[k]) <= 0.06)) bad.push(k);
         if (body.build !== await build()) bad.push("build");
         if (!["jump", "stand", "velocity", "standup", "velstand"].includes(body.task) && !/^(motion|scenario):\{/.test(body.task)) bad.push("task");
         if (!Number.isInteger(body.envs) || body.envs < 1 || body.envs > 73) bad.push("envs");
@@ -1783,6 +1784,40 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
   check(pageErrors.length === 0, "Lehrer and mag: no page errors handing over" + (pageErrors.length ? ": " + pageErrors.join(" | ") : ""));
   await shot(page, "lehrer-mag.png");
   await ctx.close();
+
+  // A duck in the level, its weights set in Details (Weight and centre of mass): its centre of mass over it in the
+  // viewport, and the Lehrer set from there to train a fresh network on mag for this duck as it is set.
+  {
+    const {ctx, page, errors} = await openStudio(base + "/generated/studio.html", {width: 1280, height: 800});
+    const mag = await fakeMag(ctx, page);
+    await cmd(page, {cmd: "new", template: "microDuck"});
+    const duck = (await until(async () => (await state(page)).outliner.rows.find(r => r.name === "Micro Duck")))?.id;
+    await cmd(page, {cmd: "select", ids: [duck]});
+    const weight = page.locator('[data-sec="duckBuild"]');
+    check(await until(() => weight.isVisible()) && await weight.locator('input[type=range][data-path="duck.head"]').count() === 1,
+          "a duck's weights: Details has its weight and centre of mass, with sliders");
+    await weight.locator('input.num[data-path="duck.head"]').fill("420");
+    await weight.locator('input.num[data-path="duck.head"]').blur();
+    check(await until(async () => (await state(page)).details.sections.find(x => x.id === "duckBuild")?.fields.find(f => f.path === "duck.head")?.value === 420),
+          "a duck's weights: its head is set to 420 g");
+    await shot(page, "duck-weight.png");
+    await weight.locator('[data-details-action="trainDuck"]').click();
+    check(await until(() => page.locator("#trWhat").isVisible()), "a duck's weights: the button opens the Lehrer");
+    await page.fill("#trRemoteUrl", MAG);
+    await page.locator("#trRemoteUrl").blur();
+    check(await until(async () => await page.inputValue("#trServo") === "hd1910-chris" && await page.inputValue("#trWhat") === "velocity"),
+          "a duck's weights: the Lehrer trains walking (gait alpha) for mag's profile of the built duck");
+    check(await page.inputValue("#trMass") === "0.782" && await page.inputValue("#trHead") === "0.42" && await page.inputValue("#trHeadFwd") === "-5" &&
+          await page.inputValue("#trHeadUp") === "5" && !(await page.isChecked("#trGoOn")),
+          "a duck's weights: weight, head and where it sits come from the duck; fresh, not from an earlier training");
+    await page.click("#trStart");
+    check(await until(() => !!mag.posted), "a duck's weights: Start posts the training" + (mag.refused.length ? " (refused: " + mag.refused.join(" | ") + ")" : ""));
+    const job = mag.posted || {};
+    check(job.task === "velocity" && job.servo === "hd1910-chris" && job.robotMass === 0.782 && job.robotHead === 0.42 && job.robotHeadForward === -0.005 &&
+          job.robotHeadUp === 0.005 && job.goOnFrom === undefined && job.envs === 73 && job.iterations === 50000, "a duck's weights: the job is for the duck as it is set: " + JSON.stringify({...job, id: undefined, build: undefined}));
+    check(errors.length === 0, "a duck's weights: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+    await ctx.close();
+  }
 
   // A mag of before these fields (its /v1/info names no tasks, no robots): the panel offers what such
   // a mag takes - the level's motion for Pollen's servos - and says why.

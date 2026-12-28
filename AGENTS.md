@@ -77,8 +77,9 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 … simpel“): Details › Weight and centre of mass hat Regler für Gewicht, Kopf und dessen Schwerpunkt der ausgewählten Ente.
 Die Werte gehen über `set_duck_build` auf die Körper, nach demselben Gesetz wie im Training (`kern/docs/walker.md`). Der
 Viewport zeigt den Schwerpunkt mit Lot. Details › Walker › Brain wählt je Rolle der Gangart ein anderes Netz, das Kern
-trägt. Voreingestellt ist das des Roboters, also das bestandene, das auch auf der echten Ente läuft. Als Nächstes in diesem
-Strang: „Mit dieser Ente trainieren“ startet einen frischen Lauf auf mag.
+trägt. Voreingestellt ist das des Roboters, also das bestandene, das auch auf der echten Ente läuft. „Train a fresh network
+for this duck on mag“ stellt den Lehrer auf diese Ente, so wie sie eingestellt ist (mag: `robotHeadForward`,
+`robotHeadUp`, `headPlace`).
 
 **Eine Ente, überall** (27.12.2026; Chris: „Ich will konsistentes Verhalten sowohl für die echte Ente als auch die simulierte,
 auch in den Beispiellevels und überall“): Die Ente des Beispiel-Levels, die aus dem Content Drawer und die unter `kern_robotd`

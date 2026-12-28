@@ -150,7 +150,7 @@ constexpr FieldDef kController[] = {
     {"servos", "Robot (servos, weight, its networks)", F::choice, 0, 0, 0, "", kRobots},
     {"gait", "Walking network", F::choice, 0, 0, 0, "", kGaits},
     {"walkingNetwork", "Brain: walking", F::choice, 0, 0, 0, "", kNoChoices},
-    {"standupNetwork", "Brain: standing and getting up", F::choice, 0, 0, 0, "", kNoChoices},
+    {"standupNetwork", "Brain: getting up", F::choice, 0, 0, 0, "", kNoChoices},
     {"velstandNetwork", "Brain: the one network", F::choice, 0, 0, 0, "", kNoChoices},
     {"actions", "Actions to servo goals", F::choice, 0, 0, 0, "", kActionProfiles},
     {"pickup", "Pause when lifted (pick-up detector)", F::choice, 0, 0, 0, "", kPickupWatch},
@@ -507,6 +507,8 @@ json::Value Studio::details_json() const {
     }
     sections.push(std::move(s));
   }
+  // The duck the primary actor is a part of: its weights and where they sit (duck_section), right under where it is.
+  if (json::Value s = duck_section(p.id); s.is_object()) sections.push(std::move(s));
   // Components present on every selected actor.
   for (const SectionDef& sd : kSections) {
     if (sd.list) {
@@ -568,8 +570,6 @@ json::Value Studio::details_json() const {
     }
     sections.push(std::move(s));
   }
-  // The duck the primary actor is a part of: its weights and where they sit (duck_section).
-  if (json::Value s = duck_section(p.id); s.is_object()) sections.push(std::move(s));
   d.set("sections", std::move(sections));
   // Components that can be added.
   json::Value add = json::Value::array();
@@ -629,8 +629,9 @@ json::Value Studio::duck_section(ActorId id) const {
   s.set("label", "Weight and centre of mass");
   s.set("closed", closed_sections_.count("duckBuild") > 0);
   json::Value fields = json::Value::array();
-  const auto field = [&](const char* path, const char* label, f64 lo, f64 hi, f64 step, const char* unit, f64 value, f64 reset) {
+  const auto field = [&](const char* path, const char* label, f64 lo, f64 hi, f64 step, const char* unit, f64 value, f64 reset, const char* group = nullptr) {
     json::Value f = json::Value::object();
+    if (group) f.set("group", group);
     f.set("path", path);
     f.set("label", label);
     f.set("type", "number");
@@ -644,17 +645,24 @@ json::Value Studio::duck_section(ActorId id) const {
     fields.push(std::move(f));
   };
   field("duck.mass", "Weight", kDuckMassMinG, kDuckMassMaxG, 1, "g", game::duck_build_mass(own) * 1000, game::duck_build_mass(robot) * 1000);
-  field("duck.head", "Of it the head (neck, head, beak)", kDuckHeadMinG, kDuckHeadMaxG, 1, "g", b.head * 1000, rb.head * 1000);
-  field("duck.headForward", "Head's centre of mass: forward", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_forward * 1000, robot.robot_head_forward * 1000);
-  field("duck.headUp", "Head's centre of mass: up", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_up * 1000, robot.robot_head_up * 1000);
+  field("duck.head", "Of it the head", kDuckHeadMinG, kDuckHeadMaxG, 1, "g", b.head * 1000, rb.head * 1000);
+  field("duck.headForward", "Forward", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_forward * 1000, robot.robot_head_forward * 1000,
+        "The head's centre of mass (neck, head, beak)");
+  field("duck.headUp", "Up", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_up * 1000, robot.robot_head_up * 1000);
   json::Value where = json::Value::object();
   where.set("type", "info");
-  where.set("label", "Centre of mass (standing)");
+  where.set("group", "The whole duck, standing");
+  where.set("label", "Centre of mass");
   char text[96];
   const f64 ahead = (b.com - 0.5 * (b.heel + b.toe)) * 1000;
   std::snprintf(text, sizeof text, "%.0f mm %s the soles' middle, %.0f mm high", std::fabs(ahead), ahead >= 0 ? "in front of" : "behind", b.height * 1000);
   where.set("value", text);
   fields.push(std::move(where));
+  json::Value train = json::Value::object();
+  train.set("type", "action");
+  train.set("label", "Train a fresh network for this duck on mag");
+  train.set("action", "trainDuck");
+  fields.push(std::move(train));
   s.set("fields", std::move(fields));
   return s;
 }
@@ -676,11 +684,7 @@ void Studio::duck_networks(json::Value& fields, const game::ControllerComponent&
       pair.push(label);
       choices.push(std::move(pair));
     };
-    std::string own;
-    for (const std::string& file : game::walker_network_files(k.servos, k.gait))
-      if (game::walker_network_choosable(role, file)) own = file;
-    if (own.empty() && k.servos == "xl330") own = role;
-    choice("", own.empty() ? std::string("Its robot's") : "Its robot's: the newest that passed, as on the real duck (" + own + ")");
+    choice("", "Its robot's, as on the real duck");   // (walker_policy_of: the newest that passed, kRobotNetworks)
     for (const game::WalkerNetworkChoice& c : game::walker_network_choices())
       if (std::string_view(c.role) == role) choice(c.file, c.label);
     field.set("choices", std::move(choices));
