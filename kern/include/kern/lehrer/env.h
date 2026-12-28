@@ -265,6 +265,9 @@ class DuckEnv : public Env {
   const game::GameWorld::WalkerProbe& probe() const { return probe_; }
   /// The shoves' strength as a share of Task::Noise::push (the curriculum ramps it in).
   f32 push_scale = 1;
+  /// The share of episodes in which this training duck is the clean robot (Recipe::clean_share): drawn at each reset,
+  /// Task::randomize off for that episode - as the checks, the Studio and kern_robotd's virtual duck have it.
+  f32 clean_share = 0;
   /// The servos' device profile (game/servo.h): the clean robot has exactly these values; with
   /// randomisation every servo draws its own rotor within the profile's spreads, and the robot its
   /// gearbox friction, its battery (voltage, sag) and its bus delay, each episode - as Pollen's
@@ -294,11 +297,12 @@ class DuckEnv : public Env {
   static constexpr i32 kSensed = 34;
   i32 sensor_lag_ = 0;
   std::vector<std::array<f32, kSensed>> sensed_;
-  f32 gyro_before_[2][3] = {};
+  f32 imu_before_[2][3] = {};
   i32 lag_min_ = -1, lag_max_ = -1;  // the bus delay's range in physics steps, drawn anew each step (-1: the profile's one delay)
   std::vector<f32> obs_, critic_;
   game::GameWorld::WalkerProbe probe_;
   bool checkpoint_enabled_ = false;
+  i8 varied_ = -1;             // Task::randomize as the training set it, before clean_share turned it off for an episode
   i32 training_progress_ = -1, reset_progress_ = -1;
   f32 reset_push_scale_ = 1;
   u64 reset_rng_ = 0;

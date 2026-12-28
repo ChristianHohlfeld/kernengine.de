@@ -17230,7 +17230,8 @@ TEST(lehrer_the_imu_is_as_late_as_drawn) {
 }
 
 // A built robot's own chain (ServoProfile::sensor_delay_max, sensor_filter): the gyro is the median of its last three
-// readings, and all it senses comes as many whole ticks late as the episode drew; its last action and commands do not.
+// readings (as kern_robotd feeds it), and all it senses comes as many whole ticks late as the episode drew; its last action
+// and commands do not.
 TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
   bool met[3] = {};
   lehrer::DuckEnv env(lehrer::make_stand_task(), 7);
@@ -17272,6 +17273,75 @@ TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
     if (late >= 0) met[late] = true;
   }
   CHECK(met[0] && met[1] && met[2]);
+}
+
+// The IMU's median belongs to the robot, not to the randomisation: the clean robot (Task::randomize off: mag's check, the
+// Studio) reads through it as well - the gyro the median of its last three readings, gravity as it is (kern_robotd feeds
+// the network the attitude, not its filtered gravity).
+TEST(lehrer_the_clean_robot_reads_through_the_robots_filter) {
+  lehrer::DuckEnv env(lehrer::make_stand_task(), 7);
+  env.task().randomize = false;
+  env.servo.sensor_filter = 1;
+  env.reset();
+  std::vector<std::array<f32, 6>> imu = {{env.critic()[0], env.critic()[1], env.critic()[2], env.critic()[3], env.critic()[4], env.critic()[5]}};   // (the episode's first reading)
+  bool differs = false;
+  for (i32 k = 0; k < 60; ++k) {
+    f32 action[14] = {};
+    action[2] = action[11] = 0.4f * std::sin(0.7f * static_cast<f32>(k));
+    env.step(action);
+    imu.push_back({env.critic()[0], env.critic()[1], env.critic()[2], env.critic()[3], env.critic()[4], env.critic()[5]});
+    const std::size_t n = imu.size() - 1;
+    for (std::size_t i = 0; i < 3; ++i) {
+      std::array<f32, 3> last = {imu[n][i], imu[n >= 1 ? n - 1 : 0][i], imu[n >= 2 ? n - 2 : 0][i]};
+      std::sort(last.begin(), last.end());
+      CHECK(env.observation()[i] == last[1]);
+      if (env.observation()[i] != imu[n][i]) differs = true;
+    }
+    for (std::size_t i = 3; i < 6; ++i) CHECK(env.observation()[i] == imu[n][i]);
+  }
+  CHECK(differs);
+}
+
+// game::median_of_three is the median of the reading and the two before, whatever their order; before the first reading
+// the reading stands for both.
+TEST(game_median_of_three_takes_the_middle) {
+  const f32 v[3] = {1, 2, 3};
+  for (i32 a = 0; a < 3; ++a)
+    for (i32 b = 0; b < 3; ++b)
+      for (i32 c = 0; c < 3; ++c) {
+        f32 before[2][3] = {}, r[3] = {};
+        for (i32 i = 0; i < 3; ++i) r[i] = v[a];
+        game::median_of_three(r, before, false);
+        CHECK(r[0] == v[a]);
+        for (i32 i = 0; i < 3; ++i) r[i] = v[b];
+        game::median_of_three(r, before, true);
+        for (i32 i = 0; i < 3; ++i) r[i] = v[c];
+        game::median_of_three(r, before, true);
+        f32 s[3] = {v[a], v[b], v[c]};
+        std::sort(s, s + 3);
+        for (i32 i = 0; i < 3; ++i) CHECK(r[i] == s[1]);
+      }
+}
+
+// A share of the training's episodes is on the clean robot (Recipe::clean_share, kern_lehrer --sauber-anteil): the still,
+// nominal duck of mag's check, the Studio and the daemon's virtual duck. Without it no episode is.
+TEST(lehrer_a_share_of_training_is_on_the_clean_robot) {
+  lehrer::Recipe recipe = lehrer::recipe_for("velocity");
+  const auto clean_episodes = [&](f32 share) {
+    recipe.clean_share = share;
+    std::unique_ptr<lehrer::DuckEnv> env = lehrer::make_training_env(recipe, 11, 0);
+    i32 clean = 0;
+    for (i32 e = 0; e < 200; ++e) {
+      env->reset();
+      if (!env->task().randomize) ++clean;
+    }
+    return clean;
+  };
+  CHECK(clean_episodes(0) == 0);
+  const i32 fifth = clean_episodes(0.2f);
+  CHECK(fifth > 20 && fifth < 60);
+  CHECK(clean_episodes(1) == 200);
+  CHECK(lehrer::make_env(recipe, 11, 0)->clean_share == 0);   // (an env for checking is as before)
 }
 
 // A training that begins as a network which has been through the curricula has them where that ended (kern_lehrer

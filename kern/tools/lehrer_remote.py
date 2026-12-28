@@ -330,7 +330,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","goOnFrom","startFrom","curriculumFrom","endAfterPasses","endNotBefore"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","goOnFrom","startFrom","curriculumFrom","cleanShare","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -350,7 +350,8 @@ def validate(data, build, workers):
         return value
     cfg = {"task":task,"iterations":integer("iterations",1,100000),
            "envs":integer("envs",1,max(1,DUCKS//workers)),"seed":integer("seed",1,4294967295)}
-    for key in ("initStd","learningRate"):
+    # (cleanShare: the share of episodes on the clean robot, kern_lehrer --sauber-anteil)
+    for key in ("initStd","learningRate","cleanShare"):
         val = data.get(key)
         if val is not None:
             if type(val) not in (int,float) or not math.isfinite(val) or not 0 < val <= 1:
@@ -695,7 +696,7 @@ class Job:
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
                                    "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
-                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf"),("curriculumFrom","--lehrplan-ab")):
+                            for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf"),("curriculumFrom","--lehrplan-ab"),("cleanShare","--sauber-anteil")):
                                 if field in cfg:
                                     cmd += [flag,str(cfg[field])]
                             # One's own servo is its profile file (validate: the name is one of this checkout's), copied into the

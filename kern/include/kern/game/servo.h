@@ -22,6 +22,20 @@
 
 namespace kern::game {
 
+/// The IMU chain of ServoProfile::sensor_filter, where it is simulated (the Studio's controller, the Lehrer's ducks): the
+/// gyro (reading[0..2]) becomes the median of its last three readings, as kern_robotd feeds it to the walking network.
+/// Gravity is not filtered there: the daemon feeds the controller the attitude (robot::ImuData::quat, not its filtered
+/// gravity), and the controller computes gravity from it (World::set_walker_feed, drive_walkers). `before` keeps the last
+/// two raw readings; with `has_before` false (the first reading) they are this one.
+inline void median_of_three(f32 reading[3], f32 before[2][3], bool has_before) {
+  for (i32 i = 0; i < 3; ++i) {
+    const f32 now = reading[i], a = has_before ? before[0][i] : now, b = has_before ? before[1][i] : now;
+    reading[i] = a < b ? (now < a ? a : now < b ? now : b) : (now < b ? b : now < a ? now : a);
+    before[0][i] = b;
+    before[1][i] = now;
+  }
+}
+
 struct ServoProfile {
   std::string name = "xl330";
   std::string source;            // where the values come from (a model, a calibration, a log)
@@ -71,7 +85,9 @@ struct ServoProfile {
   /// How the built robot's readings reach its controller, for training on it. sensor_delay_max: everything it senses (IMU,
   /// joint angles and speeds) comes up to this much later than in the simulation (s, on top of the recipe's own; drawn per
   /// episode in whole control ticks). sensor_filter 1: the gyro is the median of its last three readings, as kern_robotd
-  /// passes it on (robot::ImuDecoder) - a turn that speeds up is seen a tick late. 0: neither.
+  /// feeds it to the network (robot::ImuDecoder; gravity it feeds unfiltered) - a turn that speeds up is seen a tick late. The median belongs to
+  /// the robot, not to the randomisation: the clean robot of the checks and the Studio's simulated duck have it too
+  /// (median_of_three). 0: neither.
   f32 sensor_delay_max = 0, sensor_filter = 0;
   /// The motor model that drives the joint (servo_motor: "xl330-m6"), "" for the spring law above.
   /// With a motor model, stiffness, damping, friction and torque are not used.

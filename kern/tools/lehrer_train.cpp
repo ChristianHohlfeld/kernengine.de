@@ -140,6 +140,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
   if (o.substeps > 0) recipe.substeps = o.substeps;
   if (!o.warm.empty()) recipe.warm_start = o.warm;
   recipe.curriculum_start = o.curriculum_start;
+  if (o.clean_share >= 0) recipe.clean_share = o.clean_share;
   if (!load_profile(o.profile, recipe.servo, o.robot_mass, o.robot_toes, o.robot_head, o.head_forward, o.head_up)) return 1;
   if (!o.demo.empty()) {
     if (o.demo == "none") recipe.imitate = false;
@@ -166,7 +167,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       [&](i32 first, i32 count, u64 seed) {
         std::vector<std::unique_ptr<Env>> v;
         for (i32 i = 0; i < count; ++i) {
-          auto env = make_env(recipe, seed, first + i);
+          auto env = make_training_env(recipe, seed, first + i);
           if(o.full_checkpoint)env->enable_checkpoint();
           v.push_back(std::move(env));
         }

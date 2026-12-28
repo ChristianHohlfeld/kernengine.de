@@ -152,6 +152,26 @@ Result run_probe_task(const ProbeTask& pt) {
     prepare_env(*env, recipe, env->task().curriculum_end());
     for (i32 k = 0; k < 64; ++k) env->reset();
   }
+  // A training with clean episodes (Recipe::clean_share): which episodes are the clean robot is drawn at each reset, and
+  // one of them is played - into the hash.
+  {
+    Recipe clean = recipe;
+    clean.clean_share = 0.5f;
+    std::unique_ptr<DuckEnv> env = make_training_env(clean, 17, 1);
+    env->task().randomize = true;
+    prepare_env(*env, clean, env->task().curriculum_end());
+    f32 act[kActions];
+    for (i32 k = 0; k < 16; ++k) {
+      env->reset();
+      h.flag(env->task().randomize);
+    }
+    for (i32 t = 0; t < 25; ++t) {
+      stand(env->observation(), act);
+      const Env::Step s = env->step(act);
+      mix_tick(h, *env, s);
+      if (s.terminal || s.timeout) break;
+    }
+  }
   // An episode saved in the middle and replayed, as continuing a checkpoint does it: the second of its duck, so that
   // what a task carries over a reset is in it (Task::carried), at the curricula's end, where every term has its weight
   // (mag, 16.12.2026: joint_torque_rate_l2 carries the torques before; from iteration 3000 a stand-up checkpoint did

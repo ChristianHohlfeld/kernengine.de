@@ -594,6 +594,11 @@ class RemoteTest(unittest.TestCase):
         begins = {**self.body,"task":"velocity","startFrom":"velocity_hd1910"}
         self.assertEqual(remote.validate({**begins,"curriculumFrom":2000},BUILD,4)["curriculumFrom"],2000)
         self.assertNotIn("curriculumFrom",remote.validate(begins,BUILD,4))
+        # A share of its episodes on the clean robot (kern_lehrer --sauber-anteil), any training.
+        self.assertEqual(remote.validate({**self.body,"cleanShare":0.2},BUILD,4)["cleanShare"],0.2)
+        self.assertNotIn("cleanShare",remote.validate(self.body,BUILD,4))
+        for bad in (0,1.5,"0.2",float("nan")):
+            with self.assertRaises(ValueError):remote.validate({**self.body,"cleanShare":bad},BUILD,4)
         for bad in ({**begins,"curriculumFrom":0},{**begins,"curriculumFrom":"2000"},{**self.body,"curriculumFrom":2000}):
             with self.assertRaises(ValueError):remote.validate(bad,BUILD,4)
             self.assertTrue(remote.start_network(task+"_hd1910",task).is_file())

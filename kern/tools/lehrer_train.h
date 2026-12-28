@@ -45,6 +45,7 @@ struct TrainOptions {
   i32 envs = 0, threads = 0, iterations = 600, steps = 0, save_every = 25;
   i32 substeps = 0, eval_every = 10, stop_after_jump = 0;
   i32 curriculum_start = 0;   // --lehrplan-ab (Recipe::curriculum_start)
+  f32 clean_share = -1;       // --sauber-anteil (Recipe::clean_share; -1: the recipe's)
   f32 init_std = 0, learning_rate = 0, entropy = -1;
   std::vector<i32> critic, actor;
   i32 epochs = 0, minibatches = 0, adaptive = -1;

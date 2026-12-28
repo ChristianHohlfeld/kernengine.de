@@ -130,6 +130,11 @@ struct GameWorld::WalkerBrain {
   bool rollers = false;            // roller skates: roller.onnx walks, the crouch is the pick
   bool alpha_gait = false;
   std::string servos = "xl330";  // the robot (ControllerComponent::servos): which networks it walks on
+  // Its IMU as its controller reads it (ServoProfile::sensor_filter): the gyro the median of its last three readings, as
+  // kern_robotd feeds it (robot::ImuDecoder). Off for a robot whose profile does not say so.
+  bool imu_median = false;
+  i32 imu_readings = 0;            // readings so far (the first counts as the ones before it)
+  f32 imu_before[2][3] = {};       // the gyro's last two readings
   enum class PickupWatch : u8 { automatic, on, off } pickup_watch = PickupWatch::automatic;  // ControllerComponent::pickup
   bool robot_actions = false;
   bool kern_extras = false;        // ControllerComponent::kern_extras      // the daemon's action scale and low-pass (ControllerComponent::actions)         // alpha_walking + alpha_stand instead of velstand
