@@ -819,7 +819,7 @@ export class Trainer {
       : task === "standup" ? "Its network gets the duck up (gait alpha). When it has passed, send it to the real duck below." : "");
     this.text(el.trRobotNote, !info ? "mag says which robots it trains for once it has answered."
       : !info.servos.length ? "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos."
-      : "For trainings on mag; on this device the Lehrer trains for Pollen's servos. Without a weight the training draws it from the range the servo's profile names.");
+      : "For trainings on mag; on this device the Lehrer trains the built Micro Duck. Without a weight the training draws it from the range the servo's profile names.");
     this.text(el.trChecksNote, trainerFill("mag checks the training's newest network every {0} iterations, on the robot it is trained for. When that many in a row have passed, mag ends the training; Iterations (under More) is then only the most it may take. Each checked network also goes to a branch of the repository (netz/...).", info?.checkEvery || "?"));
     this.text(el.trPlan, this.plan(task, info, run));
     el.trCompute.disabled = !!run || !!this.checkpointBusy;

@@ -1869,7 +1869,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     const said = await phone.evaluate(() => ({what: document.querySelector("#trWhat").selectedOptions[0].textContent, servo: document.querySelector("#trServo").selectedOptions[0].textContent,
       ends: document.querySelector("label.tr-check:has(#trEndByChecks)").textContent.trim(), plan: document.querySelector("#trPlan").textContent, note: document.querySelector("#trChecksNote").textContent,
       group: document.querySelector("#trRobot .grp").textContent, robot: document.querySelector("#trRobotNote").textContent}));
-    check(said.what === "Laufen (Pollens Rezept)" && said.servo === "hd1910-chris · eigener, vermessen" && said.ends === "Endet, wenn seine Netze mags Prüfung bestehen" && said.group === "Roboter des Trainings" &&
+    check(said.what === "Laufen (Pollens Rezept)" && said.servo === "hd1910-chris · die gebaute Micro Duck" && said.ends === "Endet, wenn seine Netze mags Prüfung bestehen" && said.group === "Roboter des Trainings" &&
           /^Laufen \(Pollens Rezept\) für hd1910-chris, 0\.82 kg: höchstens 50.000 Iterationen mit 4.088 Enten \(56 Worker × 73\)\. Es endet, wenn 3 geprüfte Netze in Folge bestanden haben\.$/.test(said.plan) &&
           /^mag prüft alle 500 Iterationen/.test(said.note) && /^Für Trainings auf mag/.test(said.robot),
           "Lehrer and mag on a phone: German like the rest of the Studio" + JSON.stringify(said));

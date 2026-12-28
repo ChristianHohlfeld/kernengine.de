@@ -859,8 +859,8 @@ const I18N_DE = {
   "mag says which robots it trains for once it has answered.": "Für welche Roboter mag trainiert, sagt es, sobald es geantwortet hat.",
   "This mag does not say yet which robots it trains for (it does once it has updated): a training from here is for Pollen's servos.":
     "Dieses mag sagt noch nicht, für welche Roboter es trainiert (das tut es nach seinem Update): Ein Training von hier ist für Pollens Servos.",
-  "For trainings on mag; on this device the Lehrer trains for Pollen's servos. Without a weight the training draws it from the range the servo's profile names.":
-    "Für Trainings auf mag; auf diesem Gerät trainiert der Lehrer für Pollens Servos. Ohne Gewicht zieht das Training es aus dem Bereich, den das Servoprofil nennt.",
+  "For trainings on mag; on this device the Lehrer trains the built Micro Duck. Without a weight the training draws it from the range the servo's profile names.":
+    "Für Trainings auf mag; auf diesem Gerät trainiert der Lehrer die gebaute Micro Duck. Ohne Gewicht zieht das Training es aus dem Bereich, den das Servoprofil nennt.",
   "mag checks the training's newest network every {0} iterations, on the robot it is trained for. When that many in a row have passed, mag ends the training; Iterations (under More) is then only the most it may take. Each checked network also goes to a branch of the repository (netz/...).":
     "mag prüft alle {0} Iterationen das neueste Netz des Trainings, auf dem Roboter, für den es trainiert wird. Haben so viele in Folge bestanden, beendet mag das Training; „Iterationen“ (unter „Mehr“) ist dann nur das Höchste, was es rechnen darf. Jedes geprüfte Netz kommt außerdem auf einen Zweig des Repositorys (netz/...).",
   "{0} for {1}: at most {2} iterations with {3} ducks ({4} workers × {5}).": "{0} für {1}: höchstens {2} Iterationen mit {3} Enten ({4} Worker × {5}).",
