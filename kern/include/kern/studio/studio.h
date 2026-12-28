@@ -552,6 +552,7 @@ class Studio {
   json::Value details_json() const;
   json::Value world_json() const;
   json::Value duck_section(ActorId id) const;   // (details_json: the duck an actor is a part of)
+  void duck_networks(json::Value& fields, const game::ControllerComponent& k) const;   // (details_json: a walker's brain)
   json::Value catalog_json() const;
   /// The standard materials (game::material_presets) as the Content Drawer shows them, group by group.
   json::Value materials_json() const;

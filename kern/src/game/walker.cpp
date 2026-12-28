@@ -673,6 +673,9 @@ bool set_duck_robot(Level& level, ActorId trunk, std::string_view name) {
   t->controller->robot_head = fresh.robot_head;
   t->controller->robot_head_forward = fresh.robot_head_forward;
   t->controller->robot_head_up = fresh.robot_head_up;
+  t->controller->walking_network.clear();
+  t->controller->standup_network.clear();
+  t->controller->velstand_network.clear();
   set_micro_duck_servos(level, trunk, p);
   return true;
 }
@@ -1345,6 +1348,11 @@ std::string GameWorld::walker_driving(ActorId id) const {
   return w ? w->driving : std::string();
 }
 
+std::string GameWorld::walker_network_file(ActorId id) const {
+  const WalkerBrain* w = walker_brain(id);
+  return w ? w->net_file : std::string();
+}
+
 // ---------------------------------------------------------------------------
 // walkers in the game
 
@@ -1382,6 +1390,9 @@ void GameWorld::create_walkers() {
     w->voice_rng = w->voice_seed | 1u;
     w->rollers = a.controller->rollers;
     w->servos = a.controller->servos;
+    w->walking_network = a.controller->walking_network;
+    w->standup_network = a.controller->standup_network;
+    w->velstand_network = a.controller->velstand_network;
     if (ServoProfile robot; duck_robot_named(w->servos, robot)) w->imu_median = robot.sensor_filter > 0;
     // (a robot without a velstand of its own walks on its pair: walker_has_network)
     w->alpha_gait = a.controller->gait == "alpha" || !walker_has_network(w->servos, "velstand.onnx");
@@ -2399,14 +2410,15 @@ void GameWorld::run_controller(WalkerBrain& w, f32 obs[61]) {
   } else if (w.gait) {
     net = w.gait;  // the Lehrer's network, tried on the duck: it walks, turns and stands as trained
     w.driving = "walk";
-  } else if (w.alpha_gait && twist <= kStandingThreshold && walker_policy_of(w.servos, "alpha_stand.onnx")) {
-    net = walker_policy_of(w.servos, "alpha_stand.onnx");
+  } else if (w.alpha_gait && twist <= kStandingThreshold && w.network("alpha_stand.onnx")) {
+    net = w.network("alpha_stand.onnx");
     scale = kStandingActionScale;
     w.driving = "stand";
   } else {
-    net = walker_policy_of(w.servos, w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
+    net = w.network(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
     w.driving = "walk";
   }
+  w.net_file = net ? net->file : std::string();
   // (a network of Kern's Lehrer on the robot - the one that walks, the one that stands and gets up, a move of its own -:
   // as trained, see kRobotActionScaleWalk)
   const bool as_trained = w.robot_actions && net && !net->meta("lehrer").empty();
@@ -2767,9 +2779,9 @@ void GameWorld::drive_walkers(f32 h) {
       // it paused none of 40 walks, and without it the lifted duck's legs swing 1.37 rad (measured 18.12.2026).
       bool enabled = w.pickup_watch == WalkerBrain::PickupWatch::on;
       if (w.pickup_watch == WalkerBrain::PickupWatch::automatic) {
-        const std::shared_ptr<const WalkerPolicy> walks = walker_policy_of(w.servos, w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
+        const std::shared_ptr<const WalkerPolicy> walks = w.network(w.alpha_gait ? "alpha_walking.onnx" : "velstand.onnx");
         const f32 twist = std::sqrt(w.command[0] * w.command[0] + w.command[1] * w.command[1] + w.command[2] * w.command[2]);
-        const bool stand_network_has_it = w.alpha_gait && twist <= kStandingThreshold && walker_policy_of(w.servos, "alpha_stand.onnx");
+        const bool stand_network_has_it = w.alpha_gait && twist <= kStandingThreshold && w.network("alpha_stand.onnx");
         enabled = !walks || walks->meta("lehrer").empty() || !w.alpha_gait || stand_network_has_it;
       }
       const bool watching = detector && enabled && !w.rollers && !w.external && !w.gait && w.skill < 0 && w.pick_phase < 0 && w.sit == WalkerBrain::Sit::up && !in_limp_fall && !fl.parked;

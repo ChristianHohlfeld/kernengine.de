@@ -10,6 +10,7 @@
 #include "internal.h"
 #include "kern/game/geometry.h"
 #include "kern/game/servo.h"
+#include "kern/game/walker_policy.h"
 #include "kern/studio/studio.h"
 
 namespace kern::studio {
@@ -37,6 +38,7 @@ constexpr const char* kJoints[] = {"hinge", "Hinge (revolute)", "slider", "Slide
 constexpr const char* kActionProfiles[] = {"training", "As trained (scale 1, no filter)", "robot", "As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)", nullptr};
 constexpr const char* kPickupWatch[] = {"auto", "auto (on with Pollen's walking networks)", "on", "on", "off", "off", nullptr};
 constexpr const char* kRobots[] = {"hd1910-heavy", "The built Micro Duck (HD-1910 servos, heavy head)", "hd1910", "Micro Duck with Feetech HD-1910 servos", "xl330", "Pollen's Micro Duck (XL330 servos)", nullptr};
+constexpr const char* kNoChoices[] = {nullptr};   // (the networks a duck may be given: duck_networks)
 constexpr const char* kGaits[] = {"alpha", "Two networks: one walks, one gets up (alpha)", "velstand", "One network: walks, stands, gets up (velstand)", nullptr};
 constexpr const char* kModes[] = {"hovercar", "Hover car", "rolling", "Rolling ball", "character", "Character", "flyer", "Flyer", "vehicle", "Vehicle", "soldier", "Soldier (first person shooter)", "walker", "Walker (robot on its trained network)", nullptr};
 constexpr const char* kWeaponKinds[] = {"rifle", "Rifle", "pistol", "Pistol", "shotgun", "Shotgun", "sniper", "Sniper rifle", nullptr};
@@ -147,6 +149,9 @@ constexpr FieldDef kController[] = {
     {"autonomous", "Autonomous (camera, ToF)", F::boolean, 0, 0, 0, "", nullptr, "Walker"},
     {"servos", "Robot (servos, weight, its networks)", F::choice, 0, 0, 0, "", kRobots},
     {"gait", "Walking network", F::choice, 0, 0, 0, "", kGaits},
+    {"walkingNetwork", "Brain: walking", F::choice, 0, 0, 0, "", kNoChoices},
+    {"standupNetwork", "Brain: standing and getting up", F::choice, 0, 0, 0, "", kNoChoices},
+    {"velstandNetwork", "Brain: the one network", F::choice, 0, 0, 0, "", kNoChoices},
     {"actions", "Actions to servo goals", F::choice, 0, 0, 0, "", kActionProfiles},
     {"pickup", "Pause when lifted (pick-up detector)", F::choice, 0, 0, 0, "", kPickupWatch},
     {"kernExtras", "Kern extras (ball play, sock fetching, beak in the pick)", F::boolean},
@@ -546,6 +551,7 @@ json::Value Studio::details_json() const {
       const std::string path = std::string("components.") + sd.type + "." + sd.fields[k].key;
       fields.push(named(sd.fields[k], field_json(sd.fields[k], path, collect(path))));
     }
+    if (std::strcmp(sd.type, "controller") == 0 && p.controller) duck_networks(fields, *p.controller);
     if (std::strcmp(sd.type, "mesh") == 0 && actors.size() == 1 && p.mesh) {
       // Only the dimensions the shape uses.
       const game::Shape shape = p.mesh->shape;
@@ -651,6 +657,37 @@ json::Value Studio::duck_section(ActorId id) const {
   fields.push(std::move(where));
   s.set("fields", std::move(fields));
   return s;
+}
+
+// A walker's brain (ControllerComponent::walking_network, standup_network, velstand_network): for the gait it walks in, the
+// networks Kern carries for that role, first its robot's own - the newest that passed, what the real duck carries.
+void Studio::duck_networks(json::Value& fields, const game::ControllerComponent& k) const {
+  json::Value kept = json::Value::array();
+  for (const json::Value& f : fields.items()) {
+    const std::string& path = f["path"].as_string();
+    const char* role = path == "components.controller.walkingNetwork" ? "alpha_walking.onnx" : path == "components.controller.standupNetwork" ? "alpha_stand.onnx"
+                       : path == "components.controller.velstandNetwork" ? "velstand.onnx" : nullptr;
+    if (!role) { kept.push(f); continue; }
+    if (k.mode != game::ControlMode::walker || (k.gait == "velstand") != (std::string_view(role) == "velstand.onnx")) continue;   // (the other gait's)
+    json::Value field = f, choices = json::Value::array();
+    const auto choice = [&](const std::string& file, const std::string& label) {
+      json::Value pair = json::Value::array();
+      pair.push(file);
+      pair.push(label);
+      choices.push(std::move(pair));
+    };
+    std::string own;
+    for (const std::string& file : game::walker_network_files(k.servos, k.gait))
+      if (game::walker_network_choosable(role, file)) own = file;
+    if (own.empty() && k.servos == "xl330") own = role;
+    choice("", own.empty() ? std::string("Its robot's") : "Its robot's: the newest that passed, as on the real duck (" + own + ")");
+    for (const game::WalkerNetworkChoice& c : game::walker_network_choices())
+      if (std::string_view(c.role) == role) choice(c.file, c.label);
+    field.set("choices", std::move(choices));
+    if (const json::Value* v = field.find("value"); !v || !v->is_string()) field.set("value", "");
+    kept.push(std::move(field));
+  }
+  fields = std::move(kept);
 }
 
 json::Value Studio::world_json() const {

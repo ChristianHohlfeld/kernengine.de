@@ -18734,6 +18734,67 @@ TEST(studio_a_duck_gets_its_own_weights) {
   CHECK(!f.s->duck_mass_shown());
 }
 
+// A duck's brain (Details › Walker: ControllerComponent::walking_network, standup_network, velstand_network): for the gait
+// it walks in, the networks Kern carries for each role, first its robot's - the newest that passed, the real duck's. Another
+// one chosen drives it in the world (walker_policy_chosen), is saved with the level, the page fetches it; a file Kern does
+// not carry for that role is refused; another robot sets it back.
+TEST(studio_a_duck_walks_on_the_brain_chosen) {
+  load_duck_policies();
+  register_networks_of(std::string(game::kBuiltDuck));
+  StudioFixture f;
+  CHECK(f.cmd(R"({"cmd":"new","template":"microDuck"})")["ok"].as_bool());
+  game::ActorId duck = 0;
+  for (const game::Actor& a : f.s->level().actors)
+    if (a.controller && a.controller->mode == game::ControlMode::walker) duck = a.id;
+  CHECK(duck != 0);
+  const std::string built = game::to_text(f.s->level());
+  json::Value select = json::Value::object(), ids = json::Value::array();
+  select.set("cmd", "select");
+  ids.push(static_cast<f64>(duck));
+  select.set("ids", std::move(ids));
+  f.s->command(select);
+  const auto field = [&](const char* path) {
+    const json::Value st = f.s->state();
+    for (const json::Value& s : st["details"]["sections"].items())
+      for (const json::Value& x : s["fields"].items()) if (x["path"].as_string() == path) return x;
+    return json::Value();
+  };
+  // The built duck walks in the gait alpha: a walking and a stand-up brain, no velstand one.
+  CHECK(f.s->level().find(duck)->controller->gait == "alpha");
+  const json::Value walking = field("components.controller.walkingNetwork");
+  CHECK(walking.is_object() && field("components.controller.standupNetwork").is_object() && !field("components.controller.velstandNetwork").is_object());
+  CHECK(walking["value"].as_string().empty() && walking["choices"][0][0].as_string().empty());
+  CHECK(walking["choices"][0][1].as_string().find("velocity_hd1910.onnx") != std::string::npos);
+  bool pollens = false;
+  for (const json::Value& c : walking["choices"].items()) pollens = pollens || c[0].as_string() == "alpha_walking.onnx";
+  CHECK(pollens);
+  const auto drives = [&] {
+    CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":false})")["ok"].as_bool());
+    CHECK(f.cmd(R"({"cmd":"play","mode":"simulate"})")["ok"].as_bool());
+    f.frames(30);
+    const std::string file = f.s->world().walker_network_file(duck);
+    f.cmd(R"({"cmd":"stop"})");
+    CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":true})")["ok"].as_bool());
+    return file;
+  };
+  CHECK(drives() == "standup_hd1910_heavy.onnx");   // (no command: it stands, on its robot's stand-up network)
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.standupNetwork","value":"alpha_stand.onnx"})")["ok"].as_bool());
+  CHECK(f.s->level().find(duck)->controller->standup_network == "alpha_stand.onnx");
+  CHECK(drives() == "alpha_stand.onnx");
+  game::Level reread;
+  CHECK(game::from_text(game::to_text(f.s->level()), reread) && reread.find(duck)->controller->standup_network == "alpha_stand.onnx");
+  // Not a stand-up network Kern carries: refused.
+  CHECK(!f.cmd(R"({"cmd":"set","path":"components.controller.standupNetwork","value":"velocity_hd1910.onnx"})")["ok"].as_bool());
+  // Back to its robot's; another robot sets it back too.
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.standupNetwork","value":""})")["ok"].as_bool());
+  CHECK(game::to_text(f.s->level()) == built);
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.walkingNetwork","value":"alpha_walking.onnx"})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"hd1910"})")["ok"].as_bool());
+  CHECK(f.s->level().find(duck)->controller->walking_network.empty());
+  CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.servos","value":"hd1910-heavy"})")["ok"].as_bool());
+  CHECK(game::to_text(f.s->level()) == built);
+}
+
 TEST(micro_duck_walks_and_gets_up_on_the_lehrers_networks) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   const LehrersWalkingNetwork ours;

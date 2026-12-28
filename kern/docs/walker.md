@@ -592,6 +592,21 @@ trainiert sind (`walker_policy_of`, `kRobotNetworks` in `walker_policy.cpp`; das
 Ein neues bestandenes Netz für einen Roboter kommt in `kern/policies` und in diese Tabelle; Studio, Spiel und
 `kern_robotd` nehmen dann dasselbe. Test `studio_a_duck_becomes_the_robot_with_its_servos_and_networks`.
 
+### Das Gehirn einer Ente (Details › Walker › Brain)
+
+Voreingestellt läuft eine Ente auf den Netzen ihres Roboters (Tabelle oben): für die gebaute Ente die zuletzt bestandenen,
+dieselben, die `kern_robotd` auf der echten Ente fährt. Unter Details › Walker lässt sich je Rolle ihrer Gangart ein
+anderes Netz wählen:
+- Gangart alpha: „Brain: walking“ und „Brain: standing and getting up“
+- Gangart velstand: „Brain: the one network“
+
+Zur Wahl stehen die Netze, die Kern für diese Rolle trägt (`walker_network_choices` in `walker_policy.cpp`: Kerns
+bestandene und Pollens). Die erste Wahl ist immer die des Roboters und nennt ihre Datei. Ein gewähltes Netz steht im Level
+(`walkingNetwork`, `standupNetwork`, `velstandNetwork` am Controller). Es fährt die Ente in der Welt
+(`walker_policy_chosen`; `GameWorld::walker_network_file` sagt, welches sie gerade fährt), und die Seite lädt seine Datei.
+Ein anderer Roboter setzt die Wahl zurück. Das letzte Netz eines Laufs auf mag probiert der Lehrer aus („Earlier runs“ →
+„Try the network on the duck“). Test `studio_a_duck_walks_on_the_brain_chosen`.
+
 ### Gewicht und Schwerpunkt einer Ente (Details › Weight and centre of mass)
 
 Ist eine Ente ausgewählt (auch nur ein Bein von ihr), zeigt Details einen Abschnitt mit vier Reglern:

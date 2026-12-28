@@ -491,6 +491,31 @@ constexpr RobotNetwork kRobotNetworks[] = {
 };
 }  // namespace
 
+namespace {
+constexpr WalkerNetworkChoice kNetworkChoices[] = {
+    {"alpha_walking.onnx", "velocity_hd1910.onnx", "Kern's walker for HD-1910 servos (passed)"},
+    {"alpha_walking.onnx", "alpha_walking.onnx", "Pollen's alpha_walking (XL330 servos)"},
+    {"alpha_stand.onnx", "standup_hd1910_heavy.onnx", "Kern's stand-up network for the heavy head (passed)"},
+    {"alpha_stand.onnx", "standup_hd1910.onnx", "Kern's stand-up network for HD-1910 servos, the model's head (passed)"},
+    {"alpha_stand.onnx", "alpha_stand.onnx", "Pollen's alpha_stand (XL330 servos)"},
+    {"velstand.onnx", "velstand_hd1910.onnx", "Kern's velstand for HD-1910 servos (passed)"},
+    {"velstand.onnx", "velstand.onnx", "Pollen's velstand (XL330 servos)"},
+};
+}  // namespace
+
+Span<const WalkerNetworkChoice> walker_network_choices() { return Span<const WalkerNetworkChoice>(kNetworkChoices); }
+
+bool walker_network_choosable(std::string_view role, std::string_view file) {
+  for (const WalkerNetworkChoice& c : kNetworkChoices)
+    if (role == c.role && file == c.file) return true;
+  return false;
+}
+
+std::shared_ptr<const WalkerPolicy> walker_policy_chosen(std::string_view servos, std::string_view role, std::string_view chosen) {
+  if (!chosen.empty() && walker_network_choosable(role, chosen)) return walker_policy(chosen);
+  return walker_policy_of(servos, role);
+}
+
 bool walker_has_network(std::string_view servos, std::string_view role) {
   if (servos == "xl330") return true;
   for (const RobotNetwork& n : kRobotNetworks)

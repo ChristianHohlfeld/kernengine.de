@@ -534,6 +534,8 @@ class GameWorld {
   bool walker_servo_load(ActorId id, f32& strain, f32& drive, f32& speed) const;
   /// The network driving the robot now: "walk", "stand", "sit", "rise", "ground_pick", a skill.
   std::string walker_driving(ActorId id) const;
+  /// ... and its file (WalkerPolicy::file: "velocity_hd1910.onnx"); "" when none drives it.
+  std::string walker_network_file(ActorId id) const;
 
   // ---- Training (kern/src/lehrer): a learning policy drives the walkers ----------------------------
   /// External control: walker `id`'s controller takes the action set with set_walker_action in place

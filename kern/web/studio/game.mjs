@@ -229,6 +229,13 @@ const I18N_DE = {
   "Ambience volume": "Atmosphärenlautstärke", "Reverb": "Hall", "Master volume": "Gesamtlautstärke", "Lit windows at night": "Erleuchtete Fenster bei Nacht",
   "Blocks per side": "Blöcke pro Seite", "Block pitch": "Blockraster", "Street width": "Straßenbreite", "Tallest building": "Höchstes Gebäude", "Trees": "Bäume",
   "Traffic cars": "Verkehr (Autos)", "Seed": "Seed", "Units": "Einheiten", "Pitch by speed": "Tonhöhe nach Tempo", "Engine loop": "Motorschleife",
+  "Brain: walking": "Gehirn: Laufen", "Brain: standing and getting up": "Gehirn: Stehen und Aufstehen", "Brain: the one network": "Gehirn: das eine Netz",
+  "Its robot's": "Das seines Roboters",
+  "Kern's walker for HD-1910 servos (passed)": "Kerns Läufer für HD-1910-Servos (bestanden)", "Pollen's alpha_walking (XL330 servos)": "Pollens alpha_walking (XL330-Servos)",
+  "Kern's stand-up network for the heavy head (passed)": "Kerns Aufsteher für den schweren Kopf (bestanden)",
+  "Kern's stand-up network for HD-1910 servos, the model's head (passed)": "Kerns Aufsteher für HD-1910-Servos, Kopf des Modells (bestanden)",
+  "Pollen's alpha_stand (XL330 servos)": "Pollens alpha_stand (XL330-Servos)", "Kern's velstand for HD-1910 servos (passed)": "Kerns velstand für HD-1910-Servos (bestanden)",
+  "Pollen's velstand (XL330 servos)": "Pollens velstand (XL330-Servos)",
   "Weight and centre of mass": "Gewicht und Schwerpunkt", "Of it the head (neck, head, beak)": "Davon der Kopf (Hals, Kopf, Schnabel)",
   "Head's centre of mass: forward": "Schwerpunkt des Kopfs: nach vorn", "Head's centre of mass: up": "Schwerpunkt des Kopfs: nach oben",
   "Centre of mass (standing)": "Schwerpunkt (im Stand)", "a Micro Duck's head does not weigh that: measure again": "So viel wiegt der Kopf einer Micro Duck nicht: noch einmal messen",
@@ -901,6 +908,7 @@ const I18N_DE = {
 const I18N_PATTERNS = [
   // The guard, the controller's pace and its networks (kern_robotd).
   [/^it leans (\d+) degrees: the scale and what is under its heels must be about as high$/, "sie steht $1° schief: Waage und Buch müssen etwa gleich hoch sein"],
+  [/^Its robot's: the newest that passed, as on the real duck \((.+)\)$/, "Das seines Roboters: das zuletzt bestandene, wie auf der echten Ente (%1)"],
   [/^(\d+) mm in front of the soles' middle, (\d+) mm high$/, "%1 mm vor der Mitte der Sohlen, %2 mm hoch"],
   [/^(\d+) mm behind the soles' middle, (\d+) mm high$/, "%1 mm hinter der Mitte der Sohlen, %2 mm hoch"],
   [/^a servo reports a fault: (.+)$/, "Ein Servo meldet einen Fehler: $1", "deep"],
