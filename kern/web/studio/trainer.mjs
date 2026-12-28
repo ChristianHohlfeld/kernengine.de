@@ -456,6 +456,8 @@ export class Trainer {
         field("Weight", num("trMass", "", `placeholder="From the servo's profile"`), "kg") +
         field("Of it at the toes", num("trToes", "", `placeholder="Not measured"`), "kg") +
         field("Of it the head", num("trHead", "", `placeholder="Not measured"`), "kg") +
+        field("Head's centre of mass: forward", num("trHeadFwd", "", `placeholder="The profile's"`), "mm") +
+        field("Head's centre of mass: up", num("trHeadUp", "", `placeholder="The profile's"`), "mm") +
         `<p class="tr-note" id="trRobotNote"></p></div>` +
         `<div id="trChecks" hidden><label class="tr-check"><input type="checkbox" id="trEndByChecks" checked><span>Ends when its networks pass mag's check</span></label>` +
         field("Passed in a row", num("trPasses", TRAINER_PASSES)) +
@@ -504,6 +506,8 @@ export class Trainer {
       if (Number.isFinite(robot?.mass)) el.trMass.value = robot.mass;
       if (Number.isFinite(robot?.toes)) el.trToes.value = robot.toes;
       if (Number.isFinite(robot?.head)) el.trHead.value = robot.head;
+      if (Number.isFinite(robot?.headForward)) el.trHeadFwd.value = robot.headForward * 1000;
+      if (Number.isFinite(robot?.headUp)) el.trHeadUp.value = robot.headUp * 1000;
     } catch { /* storage blocked */ }
     this.renderOffer();
     el.trCompute.onchange = () => {
@@ -517,7 +521,7 @@ export class Trainer {
     el.trRemoteUrl.addEventListener("change", () => void this.askRemote(true));
     el.trWhat.onchange = () => { this.forDuck = false; this.applyDefaults(); this.sync(); };
     // (what the plan says follows what is set)
-    for (const id of ["trServo", "trMass", "trToes", "trHead", "trEndByChecks", "trPasses", "trEnvs", "trIterations"]) el[id].addEventListener("change", () => this.sync());
+    for (const id of ["trServo", "trMass", "trToes", "trHead", "trHeadFwd", "trHeadUp", "trEndByChecks", "trPasses", "trEnvs", "trIterations"]) el[id].addEventListener("change", () => this.sync());
     el.trToDuck.onclick = () => {
       const net = this.onnx;
       if (TRAINER_FOR_DUCK.has(net?.task)) this.toDuck?.({name: net.name, task: net.task, iteration: net.iteration, onnx: toBase64(net.bytes)});
@@ -635,8 +639,9 @@ export class Trainer {
     el.trEnvs.value = recipe && info?.envsMax ? info.envsMax : TRAINER_MOTION.envs;
   }
 
-  /** The Lehrer set to train the network a real duck runs on, for that duck as it was weighed ({servo, mass, toes, head}, kg;
-   *  toes null: not measured) - the Roboter panel's "Train for this duck". Start is the user's. */
+  /** The Lehrer set to train the network a duck runs on, for that duck as it was weighed or set ({servo, mass, toes, head,
+   *  headForward, headUp}: kg, m; null: not measured) - the Roboter panel's "Train for this duck", and the editor's for a
+   *  duck in the level (Details › Weight and centre of mass: {..., task, fresh}). Start is the user's. */
   useRobot(robot) {
     const el = this.el;
     if (this.run) { this.toast(tr("A training is running: its robot stays what it is.")); return false; }
@@ -646,8 +651,12 @@ export class Trainer {
     el.trMass.value = robot.mass ?? "";
     el.trToes.value = robot.toes ?? "";
     el.trHead.value = robot.head ?? "";
+    el.trHeadFwd.value = Number.isFinite(robot.headForward) ? String(Math.round(robot.headForward * 10000) / 10) : "";
+    el.trHeadUp.value = Number.isFinite(robot.headUp) ? String(Math.round(robot.headUp * 10000) / 10) : "";
     el.trCompute.value = "mag";
-    el.trWhat.value = "velstand";
+    el.trWhat.value = TRAINER_RECIPES[robot.task] ? robot.task : "velstand";
+    // (a fresh training for a duck as the editor has it set: from nothing, not from an earlier one)
+    if (robot.fresh) el.trGoOn.checked = false;
     this.forDuck = true;
     this.renderOffer();
     this.applyDefaults();
@@ -676,10 +685,14 @@ export class Trainer {
     const crown = String(el.trHead?.value ?? "").trim(), head = crown ? trainerNumber(crown) : null;
     if (head !== null && mass === null) throw Error("The head is a part of the weight: enter the weight too.");
     if (head !== null && !(head > 0 && head < mass)) throw Error("The head weighs less than the whole robot.");
+    const placed = id => { const t = String(el[id]?.value ?? "").trim(); return t ? trainerNumber(t) / 1000 : null; };
+    const headForward = placed("trHeadFwd"), headUp = placed("trHeadUp");
+    for (const v of [headForward, headUp]) if (v !== null && !(Math.abs(v) <= 0.06)) throw Error("The head's centre of mass lies within 60 mm of the model's.");
+    if ((headForward !== null || headUp !== null) && info && !info.headPlace) throw Error("This mag cannot train for where the head's weight sits yet: it follows a release within minutes, try again shortly.");
     if (head !== null && info && !info.head) throw Error("This mag cannot train for the head's weight yet: it follows a release within minutes, try again shortly.");
     if (toes !== null && info && !info.balance) throw Error("This mag cannot train for the measured balance yet: it follows a release within minutes, try again shortly.");
     const ends = !!el.trEndByChecks?.checked && !!info?.checkedTasks.includes(task);
-    return {servo, mass, toes, head, passes: ends ? Math.max(1, Math.min(100, Math.round(trainerNumber(el.trPasses.value)) || TRAINER_PASSES)) : 0};
+    return {servo, mass, toes, head, headForward, headUp, passes: ends ? Math.max(1, Math.min(100, Math.round(trainerNumber(el.trPasses.value)) || TRAINER_PASSES)) : 0};
   }
 
   /**
@@ -809,7 +822,7 @@ export class Trainer {
     el.trRobot.hidden = !remoteSelected;
     el.trChecks.hidden = !remoteSelected || !(checked || run?.robot?.passes);
     el.trGoOnRow.hidden = !remoteSelected || !recipe || !!run;
-    for (const id of ["trServo", "trMass", "trToes", "trHead", "trEndByChecks", "trGoOn"]) el[id].disabled = !!run;
+    for (const id of ["trServo", "trMass", "trToes", "trHead", "trHeadFwd", "trHeadUp", "trEndByChecks", "trGoOn"]) el[id].disabled = !!run;
     el.trPasses.disabled = !!run || !el.trEndByChecks.checked;
     this.text(el.trWhatNote, run ? "" : !remoteSelected ? "Walking and getting up are trained on mag (choose it under Where); this device trains the level's motion."
       : !info ? "Walking and getting up can be chosen once mag has answered."
@@ -1006,13 +1019,15 @@ export class Trainer {
         if (robot.mass !== null) body.robotMass = robot.mass;
         if (robot.toes !== null) body.robotToes = robot.toes;
         if (robot.head !== null) body.robotHead = robot.head;
+        if (robot.headForward !== null) body.robotHeadForward = robot.headForward;
+        if (robot.headUp !== null) body.robotHeadUp = robot.headUp;
         const recipe = TRAINER_RECIPES[task];
         if (recipe?.initStd && body.initStd === undefined) body.initStd = recipe.initStd;
         if (robot.passes) body.endAfterPasses = robot.passes;
         if (robot.passes && recipe?.endNotBefore && recipe.endNotBefore < run.total) body.endNotBefore = recipe.endNotBefore;
         if (earlier.length) body.goOnFrom = earlier;
         run.robot = {...robot, asked: earlier.length > 0};
-        try { localStorage.setItem(TRAINER_ROBOT, JSON.stringify({servo: robot.servo, mass: robot.mass, toes: robot.toes, head: robot.head})); } catch { /* storage blocked */ }
+        try { localStorage.setItem(TRAINER_ROBOT, JSON.stringify({servo: robot.servo, mass: robot.mass, toes: robot.toes, head: robot.head, headForward: robot.headForward, headUp: robot.headUp})); } catch { /* storage blocked */ }
         run.remote = {...connection, body, id: null, state: "waiting", stopping: false, busy: false, network: null};
         // Save before sending POST: a reload may lose the response, not the job.
         this.rememberRemote(run.remote, body.id);
@@ -1388,6 +1403,8 @@ export class Trainer {
       el.trMass.value=robot.mass===null?"":String(robot.mass);
       el.trToes.value=robot.toes==null?"":String(robot.toes);
       el.trHead.value=robot.head==null?"":String(robot.head);
+      el.trHeadFwd.value=robot.headForward==null?"":String(Math.round(robot.headForward*10000)/10);
+      el.trHeadUp.value=robot.headUp==null?"":String(Math.round(robot.headUp*10000)/10);
       el.trEndByChecks.checked=robot.passes>0;
       if(robot.passes)el.trPasses.value=String(robot.passes);
     }
@@ -1398,6 +1415,7 @@ export class Trainer {
     run.name=typeof cfg.task==="string"?cfg.task:data.taskKind;
     run.config={initStd:cfg.initStd,learningRate:cfg.learningRate};
     run.robot={servo:typeof cfg.servo==="string"?cfg.servo:/^(motion|scenario):/.test(cfg.task||"")?BUILT_DUCK:"xl330",mass:Number.isFinite(cfg.robotMass)?cfg.robotMass:null,toes:Number.isFinite(cfg.robotToes)?cfg.robotToes:null,head:Number.isFinite(cfg.robotHead)?cfg.robotHead:null,
+      headForward:Number.isFinite(cfg.robotHeadForward)?cfg.robotHeadForward:null,headUp:Number.isFinite(cfg.robotHeadUp)?cfg.robotHeadUp:null,
       passes:Number.isInteger(cfg.endAfterPasses)?cfg.endAfterPasses:0};
     run.seed=cfg.seed??"";
     run.label=data.taskKind;

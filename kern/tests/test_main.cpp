@@ -18680,6 +18680,10 @@ TEST(studio_a_duck_gets_its_own_weights) {
     return json::Value();
   };
   CHECK(section().is_object());
+  bool train = false;   // (and the Lehrer, set to train a fresh network for the duck as it is set: studio.mjs detailsAction)
+  const json::Value shown = section();
+  for (const json::Value& x : shown["fields"].items()) train = train || (x["type"].as_string() == "action" && x["action"].as_string() == "trainDuck");
+  CHECK(train);
   CHECK(field("duck.mass")["value"].as_number() == 782 && field("duck.mass")["reset"].as_number() == 782);
   CHECK(field("duck.head")["value"].as_number() == 380 && field("duck.headForward")["value"].as_number() == -5);
   CHECK(field("duck.headUp")["value"].as_number() == 5 && field("duck.mass")["slider"].as_bool());
@@ -18764,7 +18768,7 @@ TEST(studio_a_duck_walks_on_the_brain_chosen) {
   const json::Value walking = field("components.controller.walkingNetwork");
   CHECK(walking.is_object() && field("components.controller.standupNetwork").is_object() && !field("components.controller.velstandNetwork").is_object());
   CHECK(walking["value"].as_string().empty() && walking["choices"][0][0].as_string().empty());
-  CHECK(walking["choices"][0][1].as_string().find("velocity_hd1910.onnx") != std::string::npos);
+  CHECK(walking["choices"][0][1].as_string() == "Its robot's, as on the real duck");
   bool pollens = false;
   for (const json::Value& c : walking["choices"].items()) pollens = pollens || c[0].as_string() == "alpha_walking.onnx";
   CHECK(pollens);

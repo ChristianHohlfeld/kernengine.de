@@ -1674,6 +1674,8 @@ class StudioPage {
       case "info":
         editor = `<span class="info">${esc(f.value)}</span>`;
         break;
+      case "action":
+        return `<div class="f"><label></label><div class="v"><button class="btn small" type="button" data-details-action="${esc(f.action)}">${esc(tr(f.label))}</button></div><span></span></div>`;
       case "tags":
       case "text":
       default:
@@ -1684,6 +1686,21 @@ class StudioPage {
     const canReset = f.reset != null && JSON.stringify(f.value) !== JSON.stringify(f.reset);
     const reset = f.reset != null ? `<button class="reset${canReset ? " show" : ""}" data-reset='${esc(JSON.stringify(f.reset))}' data-path="${p}" title="Reset to default">${icon("reset")}</button>` : "<span></span>";
     return `<div class="f"><label class="${scrub ? "scrub" : ""}" data-scrub="${scrub ? p : ""}" title="${esc(f.label)}${f.unit ? ` (${esc(f.unit)})` : ""}">${esc(f.label)}${unit}</label><div class="v">${editor}</div>${reset}</div>`;
+  }
+
+  // A button of the details panel (a field of type "action"). "trainDuck" (Details › Weight and centre of mass): the
+  // Lehrer, set to train a fresh network on mag for the selected duck as it is set here - its robot's servos (the built
+  // duck's are mag's hd1910-chris), its weight, its head and where that sits; for the gait it walks in (alpha: walking,
+  // velstand: the one network). Start is the user's.
+  detailsAction(action) {
+    if (action !== "trainDuck") return;
+    const fields = new Map();
+    for (const sec of this.state?.details?.sections || []) for (const f of sec.fields || []) fields.set(f.path, f.value);
+    const servos = fields.get("components.controller.servos") || "xl330", gait = fields.get("components.controller.gait");
+    const g = path => Number.isFinite(fields.get(path)) ? fields.get(path) / 1000 : null;
+    this.runCommand({cmd: "trainer", open: true});
+    this.trainer.useRobot({servo: servos === "hd1910-heavy" ? "hd1910-chris" : servos, mass: g("duck.mass"), toes: null, head: g("duck.head"),
+      headForward: g("duck.headForward"), headUp: g("duck.headUp"), task: gait === "velstand" ? "velstand" : "velocity", fresh: true});
   }
 
   // The colour picker is the editor's own (openColorPicker): the same on every device, and every colour on the way
@@ -1901,6 +1918,8 @@ class StudioPage {
       if (head) { const sec = head.parentElement; sec.classList.toggle("closed"); this.engine.command({cmd: "section", id: sec.dataset.sec, closed: sec.classList.contains("closed")}); return; }
       const reset = e.target.closest("[data-reset]");
       if (reset) { set(reset.dataset.path, JSON.parse(reset.dataset.reset)); return; }
+      const act = e.target.closest("[data-details-action]");
+      if (act) { this.detailsAction(act.dataset.detailsAction); return; }
       const lock = e.target.closest("[data-lock]");
       if (lock) { this.uniformScale = !this.uniformScale; lock.classList.toggle("on", this.uniformScale); lock.innerHTML = icon(this.uniformScale ? "lock" : "unlock"); return; }
       if (e.target.closest("[data-import-texture]")) $("#fileTexture").click();

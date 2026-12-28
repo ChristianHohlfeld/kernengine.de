@@ -624,10 +624,20 @@ Die Werte gehen über `set_duck_build` auf die Körper, nach demselben Gesetz, m
 Was mehr in den Kopf geht, fehlt dem Rumpf. Einen Kopf, den die Ente nicht tragen kann, weist der Editor ab
 (`duck_head_fits`).
 
-Im Viewport zeichnet der Editor den Schwerpunkt der ausgewählten Ente über sie: eine gelbe Kugel für die ganze Ente,
-mit einem Lot auf den Boden (über den Sohlen steht sie, daneben fällt sie), und eine blaue für den Kopf. Beide sind aus
+Im Viewport zeichnet der Editor den Schwerpunkt der ausgewählten Ente über sie: eine magentafarbene Kugel für die ganze
+Ente, mit einem Lot auf den Boden (über den Sohlen steht sie, daneben fällt sie), und eine weiße für den Kopf. Beide sind aus
 den Körpern berechnet, wie sie gerade liegen, also auch in Simulate und Play. So zeigt sich mit Play, ob die Ente mit
 diesen Werten steht oder fällt. Test `studio_a_duck_gets_its_own_weights`.
+
+„Train a fresh network for this duck on mag“ unten im Abschnitt öffnet den Lehrer, eingestellt auf diese Ente:
+- ihre Servos (die gebaute Ente ist auf mag das Profil `hd1910-chris`)
+- Gewicht, Kopf und dessen Schwerpunkt, wie sie hier stehen (`robotMass`, `robotHead`, `robotHeadForward`, `robotHeadUp`)
+- das Rezept ihrer Gangart: alpha Laufen, velstand das eine Netz
+- frisch, nicht von einem früheren Lauf weiter
+
+Start drückt man selbst. Geprüft wird wie jedes Training (`kern_lehrer --eval`). Ein bestandenes Netz kommt über
+`kern/policies` und `kRobotNetworks` auf die echte Ente. Der Browsertest `studio_e2e` geht diesen Weg bis zum Auftrag
+an mag.
 
 *[gemessen 13.12.2026]* Pollens Stresstest (40 Würfe aus 0,5 m, beliebige Lage, ein Seed), Regler wie am
 Roboter (`actions: robot`), danach 10 s Laufbefehl 0,3 m/s, dann ein Stoß von 1,5 / 0,8 m/s (fünfmal der
