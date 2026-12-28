@@ -308,8 +308,9 @@ Level micro_duck_level() {
     }
   }
 
-  // The duck: autonomous (it roams with its ToF and looks around when it stands); with Kern's play
-  // network it plays with the ball and the socks it sees.
+  // The duck: autonomous (it roams with its ToF and looks around when it stands) on Pollen's brain, as kern_robotd drives
+  // the real one. Kern's play network (kern_extras) is off: it learnt on Pollen's duck, and the built one with its heavy
+  // head falls under it - measured 28.12.2026, 40 minutes of this level: 26 falls with it, none without.
   std::vector<Actor> parts = micro_duck_actors();
   const ActorId base = l.next_id;
   for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -317,7 +318,6 @@ Level micro_duck_level() {
     a.id = base + static_cast<ActorId>(i);
     if (i == 0) a.transform.position = a.transform.position + Vec3{-0.7f * S, -0.7f * S, 0};
     if (i == 0) a.transform.rotation = {0, 0, 45};
-    if (i == 0 && a.controller) a.controller->kern_extras = true;  // Kern's play network for the ball and the socks
     if (a.parent) a.parent = base + a.parent - 1;
     for (JointComponent& j : a.joints)
       if (j.target) j.target = base + j.target - 1;

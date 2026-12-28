@@ -13855,6 +13855,8 @@ TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
   f.frames(8);
   CHECK(f.s->world().walker_driving(duck) == "wave");
   f.frames(120);  // 0.6 s of the move at the duck's scale (time runs half as fast), and some more
+  // (after a move of any kind the pick-up watch may hold it for a moment before it stands)
+  for (int i = 0; i < 300 && f.s->world().walker_driving(duck) == "held"; ++i) f.frames(1);
   CHECK(f.s->world().walker_driving(duck) == "stand");   // (the move is over: it stands on its stand-up network)
   CHECK(f.s->world().level().find(duck)->controller->servos == game::kBuiltDuck);
   CHECK(!f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());  // keyframes are taken on the posing stage
@@ -18405,6 +18407,7 @@ TEST(the_built_duck_is_the_same_one_everywhere) {
   game::Level again;
   CHECK(game::from_text(game::to_text(game::micro_duck_level()), again));
   is_built(again);
+  CHECK(!again.find(duck_of(again))->controller->kern_extras);   // (as the real one: its play network is Pollen's duck's)
   StudioFixture f;
   CHECK(f.cmd(R"({"cmd":"new","template":"basic"})")["ok"].as_bool());
   CHECK(f.cmd(R"({"cmd":"spawn","item":"micro_duck","at":[0,0,0]})")["ok"].as_bool());
@@ -18477,6 +18480,7 @@ TEST(the_example_levels_duck_lives_on_its_own_networks) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   load_duck_policies();
   register_networks_of(game::kBuiltDuck);
+  CHECK(load_play_policy());   // (the page loads it for every duck: the level must stand with it there)
   GameFixture f;
   const game::Level l = game::micro_duck_level();
   game::ActorId duck = 0;
@@ -19984,9 +19988,10 @@ TEST(micro_duck_room_runs_at_the_real_robots_pace) {
 
 TEST(micro_duck_example_level_runs) {
   // File > New > Micro Duck: the room, the autonomous duck, the blueprint that quacks at the ball.
-  // (its networks as the page and the packaged game load them: game::walker_network_files)
+  // (its networks as the page and the packaged game load them: game::walker_network_files, and the play layer's)
   load_duck_policies();
   register_networks_of(game::kBuiltDuck);
+  CHECK(load_play_policy());   // (the page loads it for every duck: the level must stand with it there)
   game::Level l = game::micro_duck_level();
   CHECK(!l.logic.nodes.empty() && l.logic.comments.size() == 1);
   CHECK(no_errors(logic::check(l.logic)));
