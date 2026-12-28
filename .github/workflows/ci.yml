@@ -138,6 +138,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Native unit tests (ASan/UBSan)
         run: CXX=g++ CC=gcc kern/tests/run.sh
+
+  # (beside the unit tests, not after them: on a slow runner the two together were cut off at 60 minutes - 28.12.2026)
+  robotd:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
       # The real duck's daemon (docs/roboter.md) on the replica's HD-1910 simulator: Studio served, every operation over the WebSocket.
       - name: kern_robotd on the virtual duck
         run: |
@@ -434,7 +442,7 @@ jobs:
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, mag-update, native, native-build, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
+    needs: [build, mag-update, native, native-build, robotd, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 35   # (the publish itself: a minute; the rest is waiting for GitHub's page build, below)
     permissions:
