@@ -551,17 +551,14 @@ bool servo_profile_named(std::string_view name, ServoProfile& out) {
 ServoProfile built_duck_profile() {
   ServoProfile p = hd1910_profile();
   p.name = std::string(kBuiltDuck);
-  p.robot_mass = 0.782f;   // (weighed with its battery, 23.12.2026)
-  // Its head with neck and beak: not weighed yet. In simulation the model's 295 g stands on every network; a duck that falls
-  // on the back of its head each time, as the built one did, needs about 380 g and more (docs/eigene-ente.md).
-  p.robot_head = 0.38f;
+  // Weighed (docs/kalibrierung.md, "Gewogen"): 782 g with its battery (23.12.2026); taken apart at the head pitch joint
+  // (29.12.2026) the head with its bracket 232 g, the rest 547 g. With the neck, which stayed on the body, at what the CAD
+  // and its two HD-1910 say (42.8 g) the head as Kern counts it - neck, head, beak - is 275 g. The
+  // head balances 4 mm in front of the beak's axis (Chris, by hand), 6 mm behind the CAD's: 5 mm for the head with the
+  // neck. Its height is the CAD's: not measured. No late or filtered readings: nothing here is guessed.
+  p.robot_mass = 0.782f;
+  p.robot_head = 0.275f;
   p.robot_head_forward = -0.005f;
-  p.robot_head_up = 0.005f;
-  // Around that training draws, until the head is weighed and the robot's delay measured (kern/servos/hd1910-chris.json).
-  p.robot_head_spread = 0.045f;
-  p.robot_head_place = 0.01f;
-  p.sensor_delay_max = 0.04f;
-  p.sensor_filter = 1;
   return p;
 }
 

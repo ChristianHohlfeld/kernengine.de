@@ -129,6 +129,9 @@ Ein Akku von 100 g, 3 cm weiter hinten, macht knapp 4 mm. Liegt der Schwerpunkt 
 in der Ente zu verschieben sind. Das ist der schnellste Weg. Geht es nicht: **„Für diese Ente trainieren“** (Schritt 8). Ob ein
 Training einen weit verschobenen Schwerpunkt ausgleicht, ist nicht gemessen.
 
+> **Überholt (29.12.2026):** Der Kopf der gebauten Ente ist gewogen und wiegt 275 g, nicht 380 g (docs/kalibrierung.md,
+> „Gewogen“). Die Messungen hier gelten für die geratenen Köpfe; `hd1910-chris` meint darin den Stand vom 27.12.2026.
+
 **Der Kopf** *[gemessen 27.12.2026, simuliert, 0,782 kg; im Modell 295 g mit Hals und Schnabel]*: Nicht nur sein Gewicht zählt,
 auch wo sein Schwerpunkt sitzt. Beides steht im Profil des Roboters (`robotHead`, `robotHeadForward`, `robotHeadUp`; auf der
 Kommandozeile `--kopf` in kg, `--kopf-vor`, `--kopf-hoch` in mm gegen das Modell). Gemessen wird er am abgenommenen Kopf: auf
@@ -177,7 +180,7 @@ den Kreisel, den das Netz bekommt. Seit dem 28.12.2026 gilt er auch auf der saub
 „Anlaufen aus dem Stand“). An der gebauten Ente ist beides nicht gemessen: weder ihr Kopf noch die Verspätung.
 
 „Für diese Ente trainieren“ (velstand) lernt von einem Läufer
-und einem Aufsteher und braucht mit schwerem Kopf erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).
+und einem Aufsteher und braucht erst einen Läufer für diese Ente (`mag-auftrag.json`, `hd1910-chris`).
 
 Das Gesamtgewicht verzeiht mehr: Das eingebaute velstand besteht von 0,75 bis 0,90 kg, bei 1,00 kg nicht (docs/walker.md).
 
@@ -263,8 +266,8 @@ Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--
 
 **Zu kopieren ist nichts.** `kern_robotd` trägt die Netze für diese Ente in sich und läuft ohne Zutun
 in der **Gangart alpha** (seit 27.12.2026), auf denselben Dateien wie die simulierte Ente (docs/walker.md, „Eine Ente,
-überall“): das Laufnetz (`velocity_hd1910.onnx`) und das Aufsteh-Netz (`standup_hd1910_heavy.onnx`), beide vom Lehrer für
-HD-1910 trainiert, das zweite mit dem schweren Kopf (in der Simulation 40 von 40 Würfen, läuft 0,25 m/s bei 0,3). Im
+überall“): das Laufnetz (`velocity_hd1910.onnx`) und das Aufsteh-Netz (`standup_hd1910.onnx`), beide vom Lehrer für
+HD-1910 trainiert. Im
 Panel steht unter „Laufen (Kern-Regler)“ die Gangart **alpha**; „Pause beim Hochheben“ bleibt auf „automatisch“: an im
 Stand, aus, solange das Laufnetz läuft.
 

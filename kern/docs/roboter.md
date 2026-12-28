@@ -468,11 +468,11 @@ zeigt: mit den eigenen Messwerten gespeist kommandiert der Regler bitgleich wie 
 Abweichung 0).
 
 **Voreinstellung ist die Gangart alpha** (seit 27.12.2026, wie bei der simulierten Ente: docs/walker.md, „Eine Ente,
-überall“): ein Netz läuft, das andere steht und steht auf, dieses mit dem schweren Kopf der gebauten Ente trainiert
-(`standup_hd1910_heavy.onnx`). Die andere Gangart, velstand, ist ein Netz für alles; mit einem Kopf ab etwa 380 g kippt es in
+überall“): ein Netz läuft, das andere steht und steht auf
+(`standup_hd1910.onnx`). Die andere Gangart, velstand, ist ein Netz für alles; mit einem Kopf ab etwa 380 g kippt es in
 der Simulation nach hinten (docs/eigene-ente.md). Eine im Panel gewählte Gangart bleibt. Alle drei Netze trägt `kern_robotd`
 in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx`,
-`standup_hd1910_heavy.onnx` und `velstand_hd1910.onnx`, dieselben Dateien, auf denen die simulierte Ente läuft; eine
+`standup_hd1910.onnx` und `velstand_hd1910.onnx`, dieselben Dateien, auf denen die simulierte Ente läuft; eine
 zweite Kopie gibt es nicht. Auch mit leerem `--policies` läuft die Ente, steht und steht auf.
 
 | Netz | Gangart | Was unter `--policies` Vorrang hat | sonst |

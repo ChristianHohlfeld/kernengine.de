@@ -385,7 +385,7 @@ trainiert: `docs/lehrer.md`, „Spielen“) spielt mit Ball und Socke und übern
 (`src/game/walker_play.cpp`). Es übernimmt, solange die Ente ein Objekt kennt, etwas im Schnabel hat
 oder eine von ihm gestartete Bewegung läuft: Es gibt Twist, Kopf und Schnabel vor und startet Pollens
 Kick und Ground Pick. Steuert jemand die Ente (Stick, Telefon, Taste) oder ein Logic-Kommando, wartet
-das Netz. Es hat auf Pollens Ente gelernt. Auf der gebauten mit ihrem schweren Kopf ist es im Beispiel-Level **aus** (seit
+das Netz. Es hat auf Pollens Ente gelernt. Auf der gebauten ist es im Beispiel-Level **aus** (seit
 28.12.2026): Es führt Lauf und gebeugten Kopf zugleich, und sie fällt darunter – gemessen in 40 Minuten Beispiel-Level
 26-mal, ohne das Netz nie. Die echte Ente hat es ohnehin nicht. Wieder an kommt es, wenn es auf ihr gelernt hat.
 
@@ -507,7 +507,7 @@ Auf der echten Ente ist das die Voreinstellung (seit 27.12.2026 wieder, wie bei 
 (`kern/policies/velstand_hd1910.onnx`): Lauf `d8e78f8d`, Runde 3500, nach Pollens velstand-Rezept, vom
 Läufer der Ente aus und mit Pollens `alpha_stand` als Aufsteh-Lehrer (docs/lehrer.md, Abschnitt 12). Es ist
 das Netz der Gangart `velstand`, in `kern_robotd` wie im Studio und im Spiel (`kRobotNetworks`; bis 27.12.2026 die
-Voreinstellung des Daemons – mit dem schweren Kopf der gebauten Ente kippt es nach hinten, docs/eigene-ente.md). mags Prüfung (`kern_lehrer --eval … --task velstand --profil
+Voreinstellung des Daemons). mags Prüfung (`kern_lehrer --eval … --task velstand --profil
 hd1910 --masse 0,82`, hier nachgerechnet, Zahl für Zahl gleich): steht still, 0,219 m/s bei 0,3, 1,43 rad/s
 bei 0,8, 0 Stürze in 32 gestreuten Episoden; aus Bauch-, Rücken-, Sitz-, Stand- und Seitenlage auf
 (Rücken nach 1,1 s), 64 von 64 gestreuten Episoden.
@@ -543,15 +543,15 @@ Hardware ist das alles ungeprüft.
 ### Eine Ente, überall
 
 Die Ente im Beispiel-Level „Micro Duck“, die aus dem Content Drawer und die echte sind **dieselbe**: die gebaute
-(`game::kBuiltDuck`, `hd1910-heavy`): HD-1910-Servos, 0,782 kg gewogen, der Kopf 380 g mit dem Schwerpunkt 5 mm hinter und
-5 mm über dem des Modells (geschätzt, bis er gewogen ist; dieselben Zahlen wie im Training, `kern/servos/hd1910-chris.json`,
+(`game::kBuiltDuck`, `hd1910-heavy`): HD-1910-Servos, 0,782 kg, der Kopf 275 g mit dem Schwerpunkt 5 mm hinter dem
+des Modells (gewogen und balanciert, docs/kalibrierung.md, „Gewogen“; dieselben Zahlen wie im Training, `kern/servos/hd1910-chris.json`,
 ein Test hält beide gleich). Sie läuft auf denselben Netzdateien, in derselben Gangart (alpha) und mit derselben
 Aktionsverarbeitung (`actions: robot`) wie unter `kern_robotd`:
 
 | Rolle | Datei in `kern/policies` |
 |---|---|
 | Laufen (`alpha_walking`) | `velocity_hd1910.onnx` |
-| Aufstehen und Stehen (`alpha_stand`) | `standup_hd1910_heavy.onnx` |
+| Aufstehen und Stehen (`alpha_stand`) | `standup_hd1910.onnx` |
 | ein Netz (`velstand`, wählbar) | `velstand_hd1910.onnx` |
 
 Welche Datei welche Rolle hat, steht an einer Stelle: `kRobotNetworks` in `walker_policy.cpp`.
@@ -560,7 +560,7 @@ lädt. Besteht ein besseres Netz seine Prüfung, wird es dort eingesetzt und die
 derselben Version. Was nur die echte hat: ein Netz, das jemand aus einer Datei auf sie spielt (es gilt auf dieser Ente vor
 dem eingebauten).
 
-*[gemessen 27.12.2026, simuliert]* Tests `the_built_duck_is_the_same_one_everywhere`, `the_built_duck_gets_up_stands_and_walks`
+*[gemessen 27.12.2026, simuliert, mit dem geratenen Kopf von 380 g]* Tests `the_built_duck_is_the_same_one_everywhere`, `the_built_duck_gets_up_stands_and_walks`
 (40 Würfe in beliebiger Lage: 40 von 40 oben, 40 von 40 laufen mit 0,246 m/s bei 0,3, nach dem Stoß 40 von 40 wieder oben)
 und `the_example_levels_duck_lives_on_its_own_networks` (40 Minuten Beispiel-Level ohne Sturz; ohne die Spielschicht
 `play.onnx`, unter der sie fällt); Pollens Bewegungen (Sitzen, Aufheben, Schüsse, Rolle) enden auf ihr

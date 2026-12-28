@@ -69,8 +69,8 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 |---|---|
 | Laufen, HD-1910 | **bestanden** (Lauf `ede63ecc`). Runde 19 500 ist in `kern_robotd` eingebaut (`kern/policies/velocity_hd1910.onnx`): 0,24 m/s bei 0,3, 0,79 rad/s bei 0,8, 0 von 32 Stürzen. |
 | Aufstehen, HD-1910 | **bestanden** (Lauf `c921d396`, beendet 17.12.2026 nach 3 bestandenen Prüfungen in Folge ab Runde 4000; jede Prüfung von Runde 25 bis 5000 bestanden). Runde 5000 (`kern/policies/standup_hd1910.onnx`) ist das Netz des Roboters `hd1910` (Kopf des Modells): oben aus dem Bauch nach 0,3 s, Rücken 0,5 s, Sitz 0,2 s, Seite 0,4 s, 64 von 64 gestreuten Episoden; 40 Würfe unter dem Regler des Daemons 40 von 40. Der Lauf begann als Pollens `alpha_stand` (`startFrom`); von null (Lauf `d19e217c`) fand das Rezept den Weg aus dem Liegen nicht – gemessen: die Streuung fiel bis Runde 300 auf 0,11, bevor die Starts aus dem Liegen kommen (`kern/docs/lehrer.md`, „Aufstehen: von null und vom Vorbild“). Die Stufe steht unverändert im Dauerauftrag (beendet; sie zu ändern würde sie neu starten). |
-| Aufstehen, `hd1910-chris` (schwerer Kopf) | **bestanden** (Lauf `2e3a6e38`, beendet 28.12.2026 nach den Prüfungen 4000, 4500, 5000: je 64 von 64). Runde 5000 ist eingebaut (`kern/policies/standup_hd1910_heavy.onnx`): kein Schlag des Kopfes in 64 Episoden, der ganze Regler des Daemons mit 295, 360 und 400 g und bis 2 Takte Verspätung 96 von 96 (Runde 500: 95). Als Aufsteh-Lehrer von velstand besteht es nicht (46 von 64). |
-| Laufen, `hd1910-chris` | läuft auf mag (Lauf `3b8c5827`, seit 28.12.2026 05:36, von `velocity_hd1910` aus; endet nach 3 bestandenen Prüfungen ab Runde 1500, höchstens 10 000). Bis es besteht, läuft die Ente auf `velocity_hd1910`. **Solange es läuft: `kern/servos/hd1910-chris.json` und seine Stufe in `mag-auftrag.json` nicht ändern.** |
+| Aufstehen, geratener Kopf 380 g | nicht mehr eingebaut (29.12.2026); **bestanden** (Lauf `2e3a6e38`, beendet 28.12.2026 nach den Prüfungen 4000, 4500, 5000: je 64 von 64). Runde 5000 ist `kern/policies/standup_hd1910_heavy.onnx`: kein Schlag des Kopfes in 64 Episoden, der ganze Regler des Daemons mit 295, 360 und 400 g und bis 2 Takte Verspätung 96 von 96 (Runde 500: 95). Als Aufsteh-Lehrer von velstand besteht es nicht (46 von 64). |
+| Laufen, `hd1910-chris` | mag trainiert nichts, bis Chris den Plan freigibt (29.12.2026). Auf der gewogenen Ente besteht der eingebaute Läufer `velocity_hd1910`: 0,21 m/s bei 0,3, 0,81 rad/s bei 0,8, 2 von 96 Stürzen; der Aufsteher `standup_hd1910` 64 von 64. `velstand_hd1910` besteht dort nicht (0,14 m/s, verlangt 0,15). |
 | velstand, HD-1910 | **bestanden** (Lauf `d8e78f8d`, beendet 18.12.2026 nach den Prüfungen 2950, 3000, 3500; vom Lerner des Laufs `56b2f8ad` weiter, Aufsteh-Lehrer Pollens `alpha_stand`). Runde 3500 ist eingebaut (`kern/policies/velstand_hd1910.onnx`), seit 27.12.2026 nicht mehr die Voreinstellung (unten): steht, 0,219 m/s bei 0,3, 1,43 rad/s bei 0,8, 0 von 32 Stürzen, aus allen Lagen auf, 64 von 64; unter dem Regler des Daemons 40 Würfe 40 von 40, läuft 0,217–0,219 m/s (`kern/docs/walker.md`, „velstand für die HD-1910“). Der Lauf `56b2f8ad` davor hatte den HD-1910-Aufsteher als Lehrer, der aufsteht, solange er die Gelenke sieht, aber nicht so, wie velstand ihn die Ente zeigt (ab 75° ohne Gelenke): aus der Rückenlage 10 von 28 (`kern_lehrer --eval … --task velstand --als-lehrer`); ein eigener Aufsteher wird Lehrer erst, wenn er auch so besteht (`als-lehrer.txt`). |
 
 **Gewicht und Schwerpunkt im Editor** (28.12.2026; Chris: „individuell die Gewichte anpassen … Center of Mass visuell
@@ -81,12 +81,25 @@ trägt. Voreingestellt ist das des Roboters, also das bestandene, das auch auf d
 for this duck on mag“ stellt den Lehrer auf diese Ente, so wie sie eingestellt ist (mag: `robotHeadForward`,
 `robotHeadUp`, `headPlace`).
 
+**Gewogen statt geraten** (29.12.2026): Chris hat die Ente am Kopfgelenk getrennt. Der Kopf mit Bügel wiegt 232 g, der Rest
+mit Akku 547 g; der Kopf balanciert 4 mm vor der Schnabelachse (`kern/docs/kalibrierung.md`, „Gewogen“). Vom 27.12. an
+hatten Profil und Training einen geratenen Kopf von 380 g ± 45 g, bis 0,04 s Verspätung und einen Median des Kreisels. Das hatte
+niemand gemessen, und auch der bestandene Läufer fiel darauf in 25 von 32 Episoden. Alles, was unten zum „schweren Kopf“
+steht, gilt für diese geratene Ente. **Regel: In `built_duck_profile` und `hd1910-chris.json` kommt nur, was gewogen, gemessen
+oder aus dem CAD ist**; der Test `the_built_duck_weighs_what_the_scale_said` hält die Wägung fest.
+
+**Kein Training ohne Freigabe** (Chris, 29.12.2026): Bevor auf mag ein Training startet, bekommt Chris den Plan (welche Trainings,
+welche Werte, wie lange, was von Pollen abweicht) und gibt ihn frei. Keine Vergleichsläufe. Es gibt drei Trainings nach Pollens
+Rezepten: Laufen, Aufstehen, velstand. Jede Abweichung von Pollen braucht Chris' Freigabe. Der Lauf `7d6f4237` (geratene
+Ente) wird ersatzlos beendet. Offen vor dem nächsten Start: harte Prüfungen in CI und vor jedem Start auf mag, dass das
+Training Pollens Rezept entspricht, und die letzte Prüfung eines Laufs, die beim Wechsel zum nächsten bisher ausfällt.
+
 **Eine Ente, überall** (27.12.2026; Chris: „Ich will konsistentes Verhalten sowohl für die echte Ente als auch die simulierte,
 auch in den Beispiellevels und überall“): Die Ente des Beispiel-Levels, die aus dem Content Drawer und die unter `kern_robotd`
-sind die gebaute (`game::kBuiltDuck`, `hd1910-heavy`: 0,782 kg, Kopf 380 g wie `kern/servos/hd1910-chris.json`), auf denselben
-Netzdateien, in der Gangart alpha: `velocity_hd1910.onnx` läuft, `standup_hd1910_heavy.onnx` (Lauf `2e3a6e38`, Runde 5000,
+sind die gebaute (`game::kBuiltDuck`, `hd1910-heavy`: gewogen 0,782 kg, Kopf 275 g wie `kern/servos/hd1910-chris.json`), auf denselben
+Netzdateien, in der Gangart alpha: `velocity_hd1910.onnx` läuft, `standup_hd1910.onnx` (Lauf `c921d396`, Runde 5000,
 bestanden) steht und steht auf; `velstand_hd1910.onnx` ist wählbar. Vorher war jede simulierte Ente Pollens XL330 mit Pollens Netzen, und
-der Daemon fuhr velstand, das mit dem schweren Kopf kippt. **Ein besseres bestandenes Netz einsetzen:** Datei nach
+der Daemon fuhr velstand. **Ein besseres bestandenes Netz einsetzen:** Datei nach
 `kern/policies` (Zeile in dessen README), dann `kRobotNetworks` (`kern/src/game/walker_policy.cpp`), `KERN_POLICIES`
 (`kern/web/studio/game.mjs`) und `kern/tools/kern_robotd_networks.S`; `tools/microduck_netze.py --check` sagt, was davon fehlt.
 Gemessen in der Simulation: 40 von 40 Würfen auf, 0,246 m/s bei 0,3 (`kern/docs/walker.md`); an der echten Ente nicht.
@@ -294,7 +307,7 @@ hatte sie noch an). Offen: sie auf der gebauten Ente trainieren (`spielen.cpp`),
    (`robot_daemon_test.py`, Telefontest des Panels), an der echten nicht.
    Die Karte führt der Reihe nach: kalibriert → „Stehposition halten“ → wiegen → Start. Vorher sagte sie nach dem
    Kalibrieren und in der Stehposition „Drück Start“, auch wenn niemand das Gewicht gemessen hatte.
-   **Der schwere Kopf** (27.12.2026; Chris: „der Kopf ist wesentlich schwerer … haut sie auf den Hinterkopf“): Gewicht und
+   **Der schwere Kopf** (überholt: gewogen sind es 275 g, siehe „Gewogen statt geraten“; 27.12.2026; Chris: „der Kopf ist wesentlich schwerer … haut sie auf den Hinterkopf“): Gewicht und
    Schwerpunkt des Kopfes stehen im Profil (`robotHead`, `robotHeadForward`, `robotHeadUp`); bis er gemessen ist, zieht das
    Training sie je Ente (`robotHeadSpread`, `robotHeadPlace`), der Schwerpunkt um 5 mm hinter dem des Modells (Chris:
    „leicht Richtung Hinterkopf“). Seine Ente ist `kern/servos/hd1910-chris.json`; dass `kern_lehrer` den Schwerpunkt aus
@@ -313,10 +326,7 @@ hatte sie noch an). Offen: sie auf der gebauten Ente trainieren (`spielen.cpp`),
    Der Dauerauftrag ersetzte `3b8c5827` zuerst durch Vergleiche zu 500 Runden ab `velocity_hd1910`. A (Lehrpläne von
    vorn, ein Fünftel sauber, Lauf `3d6b8f77`) endete bei Runde 500 ohne Prüfung: Im Stand drehte die Ente 0,61 rad/s,
    vorwärts lief sie 0,01 m/s. Solche Läufe enden mitten in den Lehrplänen und haben kein Ende, das sich prüfen lässt.
-   Das verstößt gegen die Arbeitsweise oben. Seit dem 28.12.2026 abends ersetzt der Auftrag C (`fb25cae1`) und B
-   durch Pollens Rezept 1:1 auf dieser Ente: von null, Streuung 1,0, Lehrpläne von Runde 0, kein Warmstart, keine
-   sauberen Episoden, mit dem Median des Kreisels wie im Daemon. Der Lauf endet nach 3 bestandenen Prüfungen in Folge
-   ab Runde 2000, höchstens nach 10 000 Runden. Bis dahin fährt alpha `velocity_hd1910.onnx`. Chris: „zu viel Schwung direkt
+   Das verstößt gegen die Arbeitsweise oben. Seit dem 29.12.2026 ist der Auftrag leer (oben, „Kein Training ohne Freigabe“). Bis dahin fährt alpha `velocity_hd1910.onnx`. Chris: „zu viel Schwung direkt
    nach hinten – jedes Mal“ – die Simulation zeigt es: Kopf wieder am Boden, nachdem sie stand, bei velstand in 16 von 64, beim
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
    stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den

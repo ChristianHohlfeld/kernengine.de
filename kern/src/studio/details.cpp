@@ -37,7 +37,7 @@ constexpr const char* kJoints[] = {"hinge", "Hinge (revolute)", "slider", "Slide
                                    "wheel", "Wheel (suspension)", "motor", "Motor", "parallel", "Parallel", "noCollision", "No collision (filter)", nullptr};
 constexpr const char* kActionProfiles[] = {"training", "As trained (scale 1, no filter)", "robot", "As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)", nullptr};
 constexpr const char* kPickupWatch[] = {"auto", "auto (on with Pollen's walking networks)", "on", "on", "off", "off", nullptr};
-constexpr const char* kRobots[] = {"hd1910-heavy", "The built Micro Duck (HD-1910 servos, heavy head)", "hd1910", "Micro Duck with Feetech HD-1910 servos", "xl330", "Pollen's Micro Duck (XL330 servos)", nullptr};
+constexpr const char* kRobots[] = {"hd1910-heavy", "The built Micro Duck (HD-1910 servos, 782 g)", "hd1910", "Micro Duck with Feetech HD-1910 servos", "xl330", "Pollen's Micro Duck (XL330 servos)", nullptr};
 constexpr const char* kNoChoices[] = {nullptr};   // (the networks a duck may be given: duck_networks)
 constexpr const char* kGaits[] = {"alpha", "Two networks: one walks, one gets up (alpha)", "velstand", "One network: walks, stands, gets up (velstand)", nullptr};
 constexpr const char* kModes[] = {"hovercar", "Hover car", "rolling", "Rolling ball", "character", "Character", "flyer", "Flyer", "vehicle", "Vehicle", "soldier", "Soldier (first person shooter)", "walker", "Walker (robot on its trained network)", nullptr};

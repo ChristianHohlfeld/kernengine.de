@@ -1525,7 +1525,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     await alone.goto("file://" + file);
     await alone.waitForFunction(() => window.KernGame?.engine, null, {timeout: 120000});
     const carried = await alone.evaluate(() => Object.keys(globalThis.KERN_NETWORKS || {}).filter(f => !(window.KernGame.engine.result(window.KernGame.engine.e.kern_studio_pending_policies()) || []).includes(f)));
-    check(JSON.stringify(carried) === '["velocity_hd1910.onnx","standup_hd1910_heavy.onnx"]', `a packaged Micro Duck carries the networks it walks on, and has them (${carried})`);
+    check(JSON.stringify(carried) === '["velocity_hd1910.onnx","standup_hd1910.onnx"]', `a packaged Micro Duck carries the networks it walks on, and has them (${carried})`);
     await alone.close();
     fs.rmSync(file);
   }
@@ -1808,13 +1808,13 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     check(await until(async () => await page.inputValue("#trServo") === "hd1910-chris" && await page.inputValue("#trWhat") === "velocity"),
           "a duck's weights: the Lehrer trains walking (gait alpha) for mag's profile of the built duck");
     check(await page.inputValue("#trMass") === "0.782" && await page.inputValue("#trHead") === "0.42" && await page.inputValue("#trHeadFwd") === "-5" &&
-          await page.inputValue("#trHeadUp") === "5" && !(await page.isChecked("#trGoOn")),
+          await page.inputValue("#trHeadUp") === "0" && !(await page.isChecked("#trGoOn")),
           "a duck's weights: weight, head and where it sits come from the duck; fresh, not from an earlier training");
     await page.click("#trStart");
     check(await until(() => !!mag.posted), "a duck's weights: Start posts the training" + (mag.refused.length ? " (refused: " + mag.refused.join(" | ") + ")" : ""));
     const job = mag.posted || {};
     check(job.task === "velocity" && job.servo === "hd1910-chris" && job.robotMass === 0.782 && job.robotHead === 0.42 && job.robotHeadForward === -0.005 &&
-          job.robotHeadUp === 0.005 && job.goOnFrom === undefined && job.envs === 73 && job.iterations === 50000, "a duck's weights: the job is for the duck as it is set: " + JSON.stringify({...job, id: undefined, build: undefined}));
+          job.robotHeadUp === 0 && job.goOnFrom === undefined && job.envs === 73 && job.iterations === 50000, "a duck's weights: the job is for the duck as it is set: " + JSON.stringify({...job, id: undefined, build: undefined}));
     check(errors.length === 0, "a duck's weights: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
     await ctx.close();
   }

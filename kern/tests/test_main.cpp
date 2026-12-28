@@ -18431,7 +18431,7 @@ void register_networks_of(std::string_view robot) {
 }
 
 // One duck, everywhere: the example level's, the one the catalog places and the one kern_robotd drives are the built one
-// (game::kBuiltDuck) - its weight and heavy head, the numbers training uses (kern/servos/hd1910-chris.json), the daemon's
+// (game::kBuiltDuck) - its weight as weighed and as its parts add up, the numbers training uses (kern/servos/hd1910-chris.json), the daemon's
 // gait and actions, and the networks the daemon carries (tools/microduck_netze.py --check holds those two together).
 TEST(the_built_duck_is_the_same_one_everywhere) {
   std::string path = __FILE__;
@@ -18488,8 +18488,35 @@ TEST(the_built_duck_is_the_same_one_everywhere) {
   CHECK(game::walker_network_files(game::kBuiltDuck).size() == 3);
   // A packaged game carries what its duck walks on - the pair of its gait - and nothing for a level without one.
   const json::Value packed = f.cmd(R"({"cmd":"packageText"})");
-  CHECK(packed["networks"].size() == 2 && packed["networks"][0].as_string() == "velocity_hd1910.onnx" && packed["networks"][1].as_string() == "standup_hd1910_heavy.onnx");
+  CHECK(packed["networks"].size() == 2 && packed["networks"][0].as_string() == "velocity_hd1910.onnx" && packed["networks"][1].as_string() == "standup_hd1910.onnx");
   CHECK(f.cmd(R"({"cmd":"new","template":"basic"})")["ok"].as_bool() && f.cmd(R"({"cmd":"packageText"})")["networks"].size() == 0);
+}
+
+// The built duck weighs what the scale said, nothing guessed on top (29.12.2026): 782 g; its head with the bracket, taken off
+// at the head pitch joint, 232 g and the rest 547 g (3 g of screws and rounding), the neck as in the CAD with its two
+// servos. The head piece balances 4 mm in front of the beak's axis. A head nobody weighed (380 g, 27.12.2026) cost days of training.
+TEST(the_built_duck_weighs_what_the_scale_said) {
+  game::Level l;
+  const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0});
+  CHECK(game::set_duck_robot(l, duck, game::kBuiltDuck));
+  const f32 s = game::kWalkerScale;
+  f32 mass = 0, piece = 0, along = 0;
+  for (i32 i = 0; i < game::kMicroDuckLinks; ++i) {
+    const f32 m = l.find(duck + static_cast<game::ActorId>(i))->body->mass / (s * s * s);
+    mass += m;
+    if (game::micro_duck_head_link(i) && i != 6) {   // (6: the neck, which stayed on the body)
+      const game::Actor& a = *l.find(duck + static_cast<game::ActorId>(i));
+      piece += m;
+      along += m * game::transform_matrix(a.transform).transform_point(a.body->center_of_mass).x / s;
+    }
+  }
+  CHECK(std::fabs(mass - 0.782f) < 0.0005f);
+  CHECK(std::fabs(piece - 0.232f) < 0.004f && std::fabs(mass - piece - 0.547f) < 0.004f);
+  const f32 beak = l.find(duck + 15)->transform.position.x / s;   // (the beak's link has its origin on its axis)
+  CHECK(std::fabs(along / piece - beak - 0.004f) < 0.001f);
+  // Its readings are not guessed late or filtered either.
+  const game::ServoProfile p = game::built_duck_profile();
+  CHECK(p.robot_head_up == 0 && p.robot_head_spread == 0 && p.robot_head_place == 0 && p.sensor_delay_max == 0 && p.sensor_filter == 0);
 }
 
 // The example level's duck on the networks it names, thrown down in any attitude, its head as heavy as training has it: it
@@ -18685,8 +18712,8 @@ TEST(studio_a_duck_gets_its_own_weights) {
   for (const json::Value& x : shown["fields"].items()) train = train || (x["type"].as_string() == "action" && x["action"].as_string() == "trainDuck");
   CHECK(train);
   CHECK(field("duck.mass")["value"].as_number() == 782 && field("duck.mass")["reset"].as_number() == 782);
-  CHECK(field("duck.head")["value"].as_number() == 380 && field("duck.headForward")["value"].as_number() == -5);
-  CHECK(field("duck.headUp")["value"].as_number() == 5 && field("duck.mass")["slider"].as_bool());
+  CHECK(field("duck.head")["value"].as_number() == 275 && field("duck.headForward")["value"].as_number() == -5);
+  CHECK(field("duck.headUp")["value"].as_number() == 0 && field("duck.mass")["slider"].as_bool());
   const auto link_mass = [&](bool head) {
     f32 m = 0;
     for (i32 i = 0; i < game::kMicroDuckLinks; ++i)
@@ -18694,7 +18721,7 @@ TEST(studio_a_duck_gets_its_own_weights) {
     return m;
   };
   const f32 s3 = game::kWalkerScale * game::kWalkerScale * game::kWalkerScale;
-  CHECK(std::fabs(link_mass(true) / s3 - 0.38f) < 1e-4f);
+  CHECK(std::fabs(link_mass(true) / s3 - 0.275f) < 1e-4f);
   // Its head 420 g, its centre of mass 10 mm further forward: the bodies are those of the robot with these numbers.
   CHECK(f.cmd(R"({"cmd":"set","path":"duck.head","value":420})")["ok"].as_bool());
   CHECK(f.cmd(R"({"cmd":"set","path":"duck.headForward","value":5})")["ok"].as_bool());
@@ -18710,7 +18737,7 @@ TEST(studio_a_duck_gets_its_own_weights) {
     CHECK(got.mass == want.mass && got.center_of_mass == want.center_of_mass && std::memcmp(got.inertia, want.inertia, sizeof got.inertia) == 0);
   }
   CHECK(std::fabs(link_mass(true) / s3 - 0.42f) < 1e-4f && std::fabs((link_mass(true) + link_mass(false)) / s3 - 0.782f) < 1e-4f);
-  CHECK(field("duck.head")["value"].as_number() == 420 && field("duck.head")["reset"].as_number() == 380);
+  CHECK(field("duck.head")["value"].as_number() == 420 && field("duck.head")["reset"].as_number() == 275);
   // Saved with the level, read back the same.
   game::Level reread;
   CHECK(game::from_text(game::to_text(f.s->level()), reread));
@@ -18721,7 +18748,7 @@ TEST(studio_a_duck_gets_its_own_weights) {
   // One undo step each; the reset (the robot's value) is the robot's again.
   CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
   CHECK(std::isnan(f.s->level().find(duck)->controller->robot_head_forward));
-  CHECK(f.cmd(R"({"cmd":"set","path":"duck.head","value":380})")["ok"].as_bool());
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.head","value":275})")["ok"].as_bool());
   CHECK(game::to_text(f.s->level()) == built);
   // Another robot: nothing of the duck's own weights stays.
   CHECK(f.cmd(R"({"cmd":"set","path":"duck.mass","value":900})")["ok"].as_bool());
@@ -18781,7 +18808,7 @@ TEST(studio_a_duck_walks_on_the_brain_chosen) {
     CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.autonomous","value":true})")["ok"].as_bool());
     return file;
   };
-  CHECK(drives() == "standup_hd1910_heavy.onnx");   // (no command: it stands, on its robot's stand-up network)
+  CHECK(drives() == "standup_hd1910.onnx");   // (no command: it stands, on its robot's stand-up network)
   CHECK(f.cmd(R"({"cmd":"set","path":"components.controller.standupNetwork","value":"alpha_stand.onnx"})")["ok"].as_bool());
   CHECK(f.s->level().find(duck)->controller->standup_network == "alpha_stand.onnx");
   CHECK(drives() == "alpha_stand.onnx");

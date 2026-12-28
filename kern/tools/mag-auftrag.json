@@ -1,5 +1,5 @@
 {
-  "replaces": "fb25cae1",
+  "replaces": "7d6f4237",
   "stufen": [
     {
       "name": "Aufstehen für Chris' Micro Duck mit Feetech HD-1910 (4096 Enten; beginnt als Pollens alpha_stand und lernt nach Pollens Aufsteh-Rezept auf dieser Ente weiter; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 15000 Runden)",
@@ -28,45 +28,6 @@
       "endAfterPasses": 3,
       "endNotBefore": 1400,
       "note": "18.12.2026: Aufsteh-Lehrer wieder Pollens alpha_stand. Gemessen (kern_lehrer --eval --task velstand --als-lehrer, so wie velstand ihn zeigt: ab 75 Grad ohne Gelenke): der bestandene HD-1910-Aufsteher (c921d396, Runde 5000) steht so aus der Rückenlage in 10 von 28 Episoden auf, alpha_stand auf der HD-1910-Ente in 27 von 28 (63 von 64, PASS) - und velstand (Lauf 56b2f8ad) lernte genau die 10 von 28: nie aus der Rückenlage, bis Runde 2866 gestoppt. Ein eigener Aufsteher wird Lehrer erst, wenn er auch diese Prüfung besteht (als-lehrer.txt). 17.12.2026: mit versetzten Episoden (Env::stagger: rsl_rls init_at_random_ep_len, wie mjlabs train.py jedes Rezept startet; docs/lehrer.md Abschnitt 3). Die Aufsteh-Stufe davor lief noch im Gleichtakt und bestand jede Prüfung. 16.12.2026 (3): Es beginnt als der Läufer, den kern_robotd fährt (kern/policies/velocity_hd1910.onnx, Runde 19 500, bestanden): mag hält keinen bestandenen Läufer mit dem Lerner seiner Runde (tools/lehrer_remote.py teachers); der Kritiker beginnt neu, die Streuung 0,2 wie beim Aufsteher. Es kommt nach der Aufsteh-Stufe, die als Pollens alpha_stand beginnt: Aufstehen lernt es vom bestandenen HD-1910-Aufsteher (tools/lehrer_remote.py teachers; ohne ihn von alpha_stand, das die Prüfung auf der HD-1910-Ente besteht, 64 von 64). 14.12.2026: Pollens velstand-Rezept (microduck_velstand_env_cfg.py bei b02fdea; docs/lehrer.md Abschnitt 12), an seinen Formeln gegen Pollens Dateien geprüft (tools/referenz/velstand_soll.py) und an seinem Roboter gegen Pollens Modell (kollisionen.py --velstand). Es ahmt den Läufer und den bestandenen Aufsteher (standup-hd1910) nach, Zähler ab 0. 6000 ist Pollens Obergrenze; Pollens ausgeliefertes v7 ist Runde 1250 eines Laufs, die letzte Lehrplanstufe beginnt in Runde 1400. Das Training endet, wenn ab dann drei geprüfte Netze in Folge bestehen (kern_lehrer --eval --task velstand: läuft wie ein Laufnetz und steht auf wie ein Aufstehnetz)."
-    },
-    {
-      "name": "Aufstehen für Chris' gebaute Micro Duck mit schwerem Kopf (4096 Enten; beginnt als der eingebaute HD-1910-Aufsteher; endet nach 3 bestandenen Netzen in Folge ab Runde 4000, höchstens 8000 Runden)",
-      "task": "standup",
-      "servo": "hd1910-chris",
-      "iterations": 8000,
-      "envsTotal": 4096,
-      "seed": 1,
-      "goOnFrom": false,
-      "startFrom": "standup_hd1910",
-      "initStd": 0.2,
-      "endAfterPasses": 3,
-      "endNotBefore": 4000,
-      "note": "27.12.2026: Chris' gebaute Ente hat einen schwereren Kopf als das Modell (295 g mit Hals und Schnabel) und schlägt beim Aufstehen auf den Hinterkopf. Ihr Profil ist kern/servos/hd1910-chris.json: 0,782 kg, Kopf 0,38 kg; bis er gewogen ist, zieht das Training je Ente 0,335 bis 0,425 kg und seinen Schwerpunkt auf +-10 mm um 5 mm über und 5 mm hinter dem des Modells (Chris: vermutlich leicht Richtung Hinterkopf; robotHeadForward, robotHeadUp, robotHeadSpread, robotHeadPlace).  Chris 27.12.: „immer auf den Hinterkopf geknallt, nie stehen geblieben“. Mit dem ganzen Regler des Daemons gerechnet kippt velstand ab 380 g Kopf nach hinten (400 g: 2 von 24 oben), alpha nicht (24 von 24). Trainiert wird für alpha, mit bis zu 0,04 s Verspätung und dem Gyro-Median (sensorDelayMax, sensorFilter). Auf dieser Ente (kern_lehrer --eval) steht der eingebaute Aufsteher in 44 von 64 Episoden auf und schlägt in 26 von 64 mit dem Kopf auf, nachdem er stand. Diese Stufe kommt vor dem Laufen: ohne Stehen hilft kein Laufnetz."
-    },
-    {
-      "task": "velocity",
-      "servo": "hd1910-chris",
-      "envsTotal": 4096,
-      "seed": 1,
-      "goOnFrom": false,
-      "startFrom": "velocity_hd1910",
-      "initStd": 0.2,
-      "name": "Laufen für Chris' gebaute Micro Duck mit schwerem Kopf, Vergleich A: Lehrpläne von vorn, ein Fünftel der Episoden auf der sauberen Ente (4096 Enten; beginnt als der eingebaute HD-1910-Läufer; 500 Runden)",
-      "iterations": 500,
-      "cleanShare": 0.2,
-      "note": "28.12.2026: Lauf 3b8c5827 (diese Ente, ab velocity_hd1910, Lehrpläne ab 2000) verlor bei Runde 125 das Drehen aus dem Stand und lief vorwärts aus dem Stand nur zeitweise; die Prüfungen 500, 1000, 1500 fielen durch (vorwärts 0, drehen 0). Gemessen (docs/lehrer.md, 'Anlaufen aus dem Stand'): auf der gestreuten Ente dreht und läuft Runde 1500, auf der stillen, sauberen Ente der Prüfung nicht - die kam im Training nie vor. Seit diesem Stand geht der Kreisel überall durch den Median, wie der Daemon ihn dem Netz gibt (die Schwerkraft gibt er ungefiltert), und cleanShare legt einen Anteil der Episoden auf die saubere Ente. Vergleichsläufe zu 500 Runden trennen die Ursachen: mags saubere Berichte alle 25 Runden zeigen, ob die Ente aus dem Stand vorwärts geht und dreht. Der beste wird danach weiter trainiert (goOnFrom)."
-    },
-    {
-      "task": "velocity",
-      "servo": "hd1910-chris",
-      "envsTotal": 4096,
-      "seed": 1,
-      "goOnFrom": false,
-      "name": "Laufen für Chris' gebaute Micro Duck mit schwerem Kopf, von null nach Pollens Rezept (Streuung 1,0, Lehrpläne von vorn, ohne saubere Episoden; 4096 Enten; endet nach 3 bestandenen Netzen in Folge ab Runde 2000, höchstens 10000 Runden)",
-      "iterations": 10000,
-      "note": "28.12.2026 abends: Diese Stufe ist Pollens Rezept 1:1 auf dieser Ente (microduck_rl: von null, init_std 1,0, Lehrpläne von Runde 0, kein Warmstart, keine sauberen Episoden), mit dem Median des Kreisels, wie ihn der Daemon dem Netz gibt. Sie ersetzt die Vergleichsläufe C und B: Läufe zu 500 Runden enden mitten in den Lehrplänen (die laufen bis 2000) und ohne Prüfung - ihr Ende lässt sich nicht prüfen, und A zeigte bei Runde 500 nur den frühen Einbruch (dreht im Stand 0,61 rad/s, vorwärts 0,01 m/s), den auch ae27c2f9 hatte. Das widerspricht AGENTS.md (jedes Training hat ein Ende, das sich prüfen lässt; Rechenzeit nicht verbrennen; nach Pollens Rezepten 1:1). Ende: 3 bestandene Prüfungen in Folge ab Runde 2000, wenn die Lehrpläne durch sind; höchstens 10000 Runden. 28.12.2026: Lauf 3b8c5827 (diese Ente, ab velocity_hd1910, Lehrpläne ab 2000) verlor bei Runde 125 das Drehen aus dem Stand und lief vorwärts aus dem Stand nur zeitweise; die Prüfungen 500, 1000, 1500 fielen durch (vorwärts 0, drehen 0). Gemessen (docs/lehrer.md, 'Anlaufen aus dem Stand'): auf der gestreuten Ente dreht und läuft Runde 1500, auf der stillen, sauberen Ente der Prüfung nicht - die kam im Training nie vor. Seit diesem Stand geht der Kreisel überall durch den Median, wie der Daemon ihn dem Netz gibt (die Schwerkraft gibt er ungefiltert), und cleanShare legt einen Anteil der Episoden auf die saubere Ente. Vergleichsläufe zu 500 Runden trennen die Ursachen: mags saubere Berichte alle 25 Runden zeigen, ob die Ente aus dem Stand vorwärts geht und dreht. Der beste wird danach weiter trainiert (goOnFrom). D ist Pollens eigener Weg (microduck_rl: von null, init_std 1,0) auf dieser Ente; Pollen schreibt in microduck_velocity_env_cfg.py (b02fdea), ein zu strenger Kopfterm habe ein Netz bis Runde 300 ganz zum Stehen gebracht, darum kommen Kopf- und Ruckstrafe erst mit den Lehrplänen. Chris 28.12.: „Für mich ist kein Problem, wenn wir von vorne trainieren. Hauptsache es funktioniert endlich.“ Ab Runde 2000 sind die Lehrpläne durch.",
-      "endAfterPasses": 3,
-      "endNotBefore": 2000
     }
   ]
 }
