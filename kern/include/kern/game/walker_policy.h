@@ -68,6 +68,15 @@ bool walker_has_network(std::string_view servos, std::string_view role);
 /// `gait`: only those that gait runs on ("alpha": the pair, "velstand": the one); empty: all.
 std::vector<std::string> walker_network_files(std::string_view servos, std::string_view gait = {});
 std::vector<std::string> walker_policy_files();
+/// A network a duck may be given in a role instead of its robot's (ControllerComponent::walking_network, standup_network,
+/// velstand_network; Details › Walker): the files Kern carries for that role - every robot's (kRobotNetworks) - and
+/// Pollen's, with what they are.
+struct WalkerNetworkChoice { const char* role; const char* file; const char* label; };
+Span<const WalkerNetworkChoice> walker_network_choices();
+bool walker_network_choosable(std::string_view role, std::string_view file);
+/// The network a duck walks on in `role`: `chosen` if it is one (and loaded), else its robot's (walker_policy_of). A chosen
+/// one that is not loaded yet is waited for, as the robot's is: null.
+std::shared_ptr<const WalkerPolicy> walker_policy_chosen(std::string_view servos, std::string_view role, std::string_view chosen);
 
 /// The Micro Duck's policy set manifest (manifest.json of microduck-policies, built in).
 const char* micro_duck_manifest();

@@ -175,7 +175,15 @@ KERN_EXPORT(kern_studio_pending_policies) const char* kern_studio_pending_polici
     }
   };
   for (const game::Actor& a : g_host->studio->level().actors)
-    if (a.controller && a.controller->mode == game::ControlMode::walker) of_robot(a.controller->servos, {});
+    if (a.controller && a.controller->mode == game::ControlMode::walker) {
+      of_robot(a.controller->servos, {});
+      // (and the networks chosen for it instead: Details › Walker)
+      for (const std::string* file : {&a.controller->walking_network, &a.controller->standup_network, &a.controller->velstand_network}) {
+        bool listed = file->empty();
+        for (const json::Value& f : list.items()) listed = listed || f.as_string() == *file;
+        if (!listed && !game::walker_policy(*file)) list.push(*file);
+      }
+    }
   // (the Lehrer's stage has the built duck, whatever the level has: what it stands on between two moves)
   if (g_host->studio->trainer_open()) of_robot(game::kBuiltDuck, game::duck_robot_gait(game::kBuiltDuck));
   return answer(list);

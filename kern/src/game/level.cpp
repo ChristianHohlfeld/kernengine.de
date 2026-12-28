@@ -2,12 +2,14 @@
 #include "kern/game/materials.h"
 #include "kern/game/project.h"
 #include "kern/game/servo.h"
+#include "kern/game/walker_policy.h"
 #include "kern/core/dmath.h"
 
 #include "kern/audio/synth.h"
 #include "kern/logic/engine_libraries.h"
 
 #include <algorithm>
+#include <tuple>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -612,6 +614,9 @@ json::Value actor_to_json(const Actor& a) {
       if (std::isfinite(k.robot_head)) x.set("robotHead", num(k.robot_head));
       if (std::isfinite(k.robot_head_forward)) x.set("robotHeadForward", num(k.robot_head_forward));
       if (std::isfinite(k.robot_head_up)) x.set("robotHeadUp", num(k.robot_head_up));
+      if (!k.walking_network.empty()) x.set("walkingNetwork", k.walking_network);
+      if (!k.standup_network.empty()) x.set("standupNetwork", k.standup_network);
+      if (!k.velstand_network.empty()) x.set("velstandNetwork", k.velstand_network);
     }
     x.set("maxSpeed", num(k.max_speed));
     x.set("acceleration", num(k.acceleration));
@@ -935,6 +940,13 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       kr.number("robotHead", k.robot_head, kDuckBuildHeadMin, kDuckBuildHeadMax);
       kr.number("robotHeadForward", k.robot_head_forward, -kDuckBuildHeadPlace, kDuckBuildHeadPlace);
       kr.number("robotHeadUp", k.robot_head_up, -kDuckBuildHeadPlace, kDuckBuildHeadPlace);
+      // (a network Kern carries for that role, or none: the robot's)
+      for (auto [key, role, slot] : {std::tuple{"walkingNetwork", "alpha_walking.onnx", &k.walking_network},
+                                     std::tuple{"standupNetwork", "alpha_stand.onnx", &k.standup_network},
+                                     std::tuple{"velstandNetwork", "velstand.onnx", &k.velstand_network}}) {
+        kr.string(key, *slot);
+        if (!slot->empty() && !walker_network_choosable(role, *slot)) kr.fail(std::string(key) + ": \"" + *slot + "\" is no " + role + " network Kern carries");
+      }
       kr.number("maxSpeed", k.max_speed, 0, 1000);
       kr.number("acceleration", k.acceleration, 0, 1000);
       kr.number("turnRate", k.turn_rate, 0, 3600);

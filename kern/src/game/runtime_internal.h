@@ -130,6 +130,11 @@ struct GameWorld::WalkerBrain {
   bool rollers = false;            // roller skates: roller.onnx walks, the crouch is the pick
   bool alpha_gait = false;
   std::string servos = "xl330";  // the robot (ControllerComponent::servos): which networks it walks on
+  std::string walking_network, standup_network, velstand_network;   // ... or the ones chosen for it (walker_policy_chosen)
+  std::string net_file;              // the file of the network that drove it last (GameWorld::walker_network_file)
+  std::shared_ptr<const WalkerPolicy> network(std::string_view role) const {
+    return walker_policy_chosen(servos, role, role == "alpha_stand.onnx" ? standup_network : role == "alpha_walking.onnx" ? walking_network : velstand_network);
+  }
   // Its IMU as its controller reads it (ServoProfile::sensor_filter): the gyro the median of its last three readings, as
   // kern_robotd feeds it (robot::ImuDecoder). Off for a robot whose profile does not say so.
   bool imu_median = false;

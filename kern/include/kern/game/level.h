@@ -260,6 +260,9 @@ struct ControllerComponent {
   // and up). NaN: the robot's own. The editor sets them (Details › Weight); another robot sets them back.
   f32 robot_mass = std::numeric_limits<f32>::quiet_NaN(), robot_head = std::numeric_limits<f32>::quiet_NaN();
   f32 robot_head_forward = std::numeric_limits<f32>::quiet_NaN(), robot_head_up = std::numeric_limits<f32>::quiet_NaN();
+  // The networks it walks on where they are not its robot's (game::walker_policy_chosen; Details › Walker): a file of
+  // walker_network_choices for that role, "" its robot's - the newest that passed, the ones the real duck carries.
+  std::string walking_network, standup_network, velstand_network;   // alpha_walking, alpha_stand, velstand
 };
 
 enum class WeaponKind : u8 { rifle, pistol, shotgun, sniper };

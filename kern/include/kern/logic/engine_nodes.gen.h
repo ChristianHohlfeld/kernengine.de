@@ -8518,6 +8518,19 @@ template <class Core> struct EngineNodesOf : Core {
     }
     return from_value<Text>(this->kern_engine("engine.game_world.walker_driving", {to_value(game_world), to_value(id)}, {PinType::text})[0].converted(pin_type_of<Text>()));
   }
+  /// ... and its file (WalkerPolicy::file: "velocity_hd1910.onnx"); "" when none drives it.
+  Text engine_game_world_walker_network_file(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id) const {
+    if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
+      kern_o->begin_call();
+      auto* const kern_self = ::kern::logic::engine_values::object_of<kern::game::GameWorld>(*kern_o, game_world.ref, "game_world");
+      if (!kern_self) { this->kern_engine_failed("engine.game_world.walker_network_file"); return Text{}; }
+      auto kern_a0 = ::kern::logic::engine_values::blank<std::remove_cvref_t<unsigned int>>();
+      ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Num<::kern::u32>>::from(*kern_o, id, kern_a0);
+      decltype(auto) kern_r = kern_self->walker_network_file(std::move(kern_a0));
+      return ::kern::logic::engine_values::Direct<::kern::logic::engine_values::Text>::template make<Text>(*kern_o, kern_r);
+    }
+    return from_value<Text>(this->kern_engine("engine.game_world.walker_network_file", {to_value(game_world), to_value(id)}, {PinType::text})[0].converted(pin_type_of<Text>()));
+  }
   /// ---- Training (kern/src/lehrer): a learning policy drives the walkers ---------------------------- External control: walker `id`'s controller takes the action set with set_walker_action in place of its networks (when no skill, pick or sit runs). The servos take it as trained: home + action, scale 1, no low-pass, through the actuator delay.
   void engine_game_world_set_walker_external(::kern::logic::Object<::kern::game::GameWorld> game_world, u32 id, bool on) {
     if (::kern::logic::EngineObjects* const kern_o = this->kern_world.engine) {
