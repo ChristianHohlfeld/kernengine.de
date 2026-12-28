@@ -13855,6 +13855,8 @@ TEST(studio_lehrer_keeps_what_the_duck_learned_in_the_level) {
   f.frames(8);
   CHECK(f.s->world().walker_driving(duck) == "wave");
   f.frames(120);  // 0.6 s of the move at the duck's scale (time runs half as fast), and some more
+  // (after a move of any kind the pick-up watch may hold it for a moment before it stands)
+  for (int i = 0; i < 300 && f.s->world().walker_driving(duck) == "held"; ++i) f.frames(1);
   CHECK(f.s->world().walker_driving(duck) == "stand");   // (the move is over: it stands on its stand-up network)
   CHECK(f.s->world().level().find(duck)->controller->servos == game::kBuiltDuck);
   CHECK(!f.cmd(R"({"cmd":"trainerCapture","time":0})")["ok"].as_bool());  // keyframes are taken on the posing stage
@@ -18341,7 +18343,9 @@ struct LehrersWalkingNetwork {
 
 /// The networks of a robot as the page loads them: each file of its table (game::walker_network_files) from kern/policies.
 void register_networks_of(std::string_view robot) {
-  for (const std::string& own : game::walker_network_files(robot)) {
+  std::vector<std::string> files = game::walker_network_files(robot);
+  files.push_back("play.onnx");   // (the page loads it for every duck; a level's duck uses it with its Kern extras on)
+  for (const std::string& own : files) {
     std::string path = __FILE__;
     path = path.substr(0, path.find_last_of('/')) + "/../policies/" + own;
     std::vector<u8> bytes;
@@ -18405,6 +18409,7 @@ TEST(the_built_duck_is_the_same_one_everywhere) {
   game::Level again;
   CHECK(game::from_text(game::to_text(game::micro_duck_level()), again));
   is_built(again);
+  CHECK(!again.find(duck_of(again))->controller->kern_extras);   // (as the real one: its play network is Pollen's duck's)
   StudioFixture f;
   CHECK(f.cmd(R"({"cmd":"new","template":"basic"})")["ok"].as_bool());
   CHECK(f.cmd(R"({"cmd":"spawn","item":"micro_duck","at":[0,0,0]})")["ok"].as_bool());
@@ -19984,7 +19989,7 @@ TEST(micro_duck_room_runs_at_the_real_robots_pace) {
 
 TEST(micro_duck_example_level_runs) {
   // File > New > Micro Duck: the room, the autonomous duck, the blueprint that quacks at the ball.
-  // (its networks as the page and the packaged game load them: game::walker_network_files)
+  // (its networks as the page and the packaged game load them: game::walker_network_files, and the play layer's)
   load_duck_policies();
   register_networks_of(game::kBuiltDuck);
   game::Level l = game::micro_duck_level();

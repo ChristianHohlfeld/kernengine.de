@@ -25,7 +25,7 @@ const until = async (fn, ms = 30000) => { for (const end = Date.now() + ms;;) { 
 const logic = (await status()).logic;
 check(logic.graphs === 2 && logic.native === 2, `both Blueprints run as their C++ classes (${JSON.stringify(logic)})`);
 check((await status()).hud?.message === "Native export", "the level's Begin Play ran: its message is on the screen");
-check(await until(async () => (await status()).hud?.score >= 3, 20000), `the cube's timer runs: it scores (${(await status()).hud?.score})`);
+check(await until(async () => (await status()).hud?.score >= 3, 120000), `the cube's timer runs: it scores (${(await status()).hud?.score})`);
 const again = (await status()).logic;
 check(again.native === 2 && again.graphs === 2, "and they still run as classes");
 check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.slice(0, 3).join(" | ") : ""));

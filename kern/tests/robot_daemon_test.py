@@ -1825,7 +1825,8 @@ def main():
         # (without the pause when lifted: held, no network runs, and nothing is logged for the digital twin below)
         check(ws.op("pickup", pickup="off")["ok"], "(the controller without the pause when lifted)")
         end = time.time() + 5   # (set anew, the controller begins with the rise)
-        while (st := ws.op("state")).get("driving") == "rise" and time.time() < end:
+        # (the state still says "held" when it is read before the setting's first tick)
+        while (st := ws.op("state")).get("driving") in ("rise", "held") and time.time() < end:
             time.sleep(0.1)
         check(st.get("driving") in ("walk", "stand"), f"Kern's controller drives ({st.get('driving')})")
         time.sleep(2.2)   # (with the log and the twin below: three seconds on end, the checklist's "stood")

@@ -87,7 +87,9 @@ Im Studio und im Spiel wählt Details › Robot (`components.controller.servos`:
 Gewicht, Gangart und Netze auf einmal (`game::set_duck_robot`). Ein Level ohne Angabe ist mit Pollens Ente gemacht und behält sie.
 Der Lehrer trainiert Bewegungen eines Levels auf ihr und führt sie auf ihr vor (`recipe_for`; probiert 27.12.2026: „bow“, 114
 Runden, Episoden 76 von 80 Takten lang, wie auf Pollens Ente); auf mag ist sie vorgewählt (`hd1910-chris`). Pollens Rezepte ohne
-`--profil` bleiben auf seinem Roboter. Offen: Die Spielschicht `play.onnx` ist noch auf Pollens Ente trainiert (`spielen.cpp`).
+`--profil` bleiben auf seinem Roboter. Die Spielschicht `play.onnx` (Ball, Socke) hat auf Pollens Ente
+gelernt und ist im Beispiel-Level aus: Die gebaute fiel darunter 26-mal in 40 Minuten, ohne sie nie (28.12.2026; Version 1179
+hatte sie noch an). Offen: sie auf der gebauten Ente trainieren (`spielen.cpp`), am besten auf dem neuen Läufer.
 
 ## Als Nächstes
 

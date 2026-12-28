@@ -385,7 +385,9 @@ trainiert: `docs/lehrer.md`, „Spielen“) spielt mit Ball und Socke und übern
 (`src/game/walker_play.cpp`). Es übernimmt, solange die Ente ein Objekt kennt, etwas im Schnabel hat
 oder eine von ihm gestartete Bewegung läuft: Es gibt Twist, Kopf und Schnabel vor und startet Pollens
 Kick und Ground Pick. Steuert jemand die Ente (Stick, Telefon, Taste) oder ein Logic-Kommando, wartet
-das Netz. Das Beispiel-Level schaltet es ein.
+das Netz. Es hat auf Pollens Ente gelernt. Auf der gebauten mit ihrem schweren Kopf ist es im Beispiel-Level **aus** (seit
+28.12.2026): Es führt Lauf und gebeugten Kopf zugleich, und sie fällt darunter – gemessen in 40 Minuten Beispiel-Level
+26-mal, ohne das Netz nie. Die echte Ente hat es ohnehin nicht. Wieder an kommt es, wenn es auf ihr gelernt hat.
 
 *[gemessen]* Tests `micro_duck_roams_on_its_own_with_its_tof`, `micro_duck_plays_ball_as_pollens_brain_does`
 (nur Pollens Software, mit v7: steht vor dem Ball, siehe oben),
@@ -560,7 +562,8 @@ dem eingebauten).
 
 *[gemessen 27.12.2026, simuliert]* Tests `the_built_duck_is_the_same_one_everywhere`, `the_built_duck_gets_up_stands_and_walks`
 (40 Würfe in beliebiger Lage: 40 von 40 oben, 40 von 40 laufen mit 0,246 m/s bei 0,3, nach dem Stoß 40 von 40 wieder oben)
-und `the_example_levels_duck_lives_on_its_own_networks`; Pollens Bewegungen (Sitzen, Aufheben, Schüsse, Rolle) enden auf ihr
+und `the_example_levels_duck_lives_on_its_own_networks` (40 Minuten Beispiel-Level ohne Sturz; ohne die Spielschicht
+`play.onnx`, unter der sie fällt); Pollens Bewegungen (Sitzen, Aufheben, Schüsse, Rolle) enden auf ihr
 alle stehend. An der echten Ente ist es nicht geprüft.
 
 Das Studio trägt die zwei Netze, auf denen sie läuft, in seiner Seite (`tools/build_studio.sh`), ein gepacktes Spiel die
