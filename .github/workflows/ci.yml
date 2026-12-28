@@ -515,7 +515,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [studio, blueprint, robot]
+        part: [studio, blueprint, robot, robot-access]
     name: e2e (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v4
@@ -567,11 +567,13 @@ jobs:
               NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8771
               # the native export: a game whose Blueprints run as their compiled C++ classes
               NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/export_e2e.mjs http://127.0.0.1:8771/generated/native_export.html ;;
-            robot)
+            robot | robot-access)
+              # (in two halves: on a slow runner a page of the panel's needs two minutes instead of half a one, and the whole
+              # took over 45 minutes twice - 28.12.2026)
               # the Roboter panel's first start against the duck's own daemon on the virtual duck (docs/roboter.md)
               sudo apt-get install -y -q libssl-dev || true
               KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
-              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/robot_panel_e2e.mjs http://127.0.0.1:8771 "$RUNNER_TEMP/robotd/kern_robotd" ;;
+              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/robot_panel_e2e.mjs http://127.0.0.1:8771 "$RUNNER_TEMP/robotd/kern_robotd" "$([ "${{ matrix.part }}" = robot ] && echo panel || echo access)" ;;
             *) echo "::error::no such part: ${{ matrix.part }}"; exit 1 ;;
           esac
       - name: Keep the screenshots

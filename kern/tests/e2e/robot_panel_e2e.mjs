@@ -1,7 +1,7 @@
 // Browser end-to-end test of the Roboter panel's first start against the duck's own daemon on the
 // virtual duck (Playwright + Chromium; docs/roboter.md "Der erste Start").
 //
-//   node kern/tests/e2e/robot_panel_e2e.mjs <base-url> <kern_robotd>
+//   node kern/tests/e2e/robot_panel_e2e.mjs <base-url> <kern_robotd> [panel|access]
 //
 // Serve the repository root first (python3 -m http.server 8771) with the Studio's build in generated/.
 // The test starts `kern_robotd --virtual` itself, opens the Studio's module build, and walks the first
@@ -16,7 +16,8 @@ import path from "node:path";
 const {chromium} = await import("playwright").catch(() => createRequire(import.meta.url)("playwright"));
 const base = process.argv[2] || "http://127.0.0.1:8771";
 const exe = process.argv[3];
-if (!exe) { console.error("usage: robot_panel_e2e.mjs <base-url> <kern_robotd>"); process.exit(2); }
+const part = process.argv[4] || "";
+if (!exe || !["", "panel", "access"].includes(part)) { console.error("usage: robot_panel_e2e.mjs <base-url> <kern_robotd> [panel|access]"); process.exit(2); }
 let failures = 0;
 const annotate = text => { if (process.env.GITHUB_ACTIONS) console.log("::error::" + String(text).replace(/\r?\n/g, " ").slice(0, 900)); };
 const check = (ok, what) => { if (!ok) { failures++; console.log("FAIL", what); annotate("robot panel: " + what); } else console.log("ok  ", what); };
@@ -103,279 +104,283 @@ async function studioUp(pg, what) {
     throw e;
   }
 }
-watched(page);
-await page.goto(base + "/kern/web/studio/index.html?lang=en");
-await studioUp(page, "the module page");
-await page.click("#robotBtn");
-check(await until(() => page.locator("#robotPanel").isVisible()), "the Roboter panel opens");
+// The two halves (the CI runs them side by side): the first start in the panel, and how the duck is reached, calibrated and
+// updated. Each opens its own pages; without a third argument both run.
+if (part !== "access") {
+  watched(page);
+  await page.goto(base + "/kern/web/studio/index.html?lang=en");
+  await studioUp(page, "the module page");
+  await page.click("#robotBtn");
+  check(await until(() => page.locator("#robotPanel").isVisible()), "the Roboter panel opens");
 
-const steps = () => page.$$eval("#rbStart .rb-step", rows => rows.map(r => ({
-  what: r.querySelector(".rb-found span")?.textContent, done: r.classList.contains("done"), next: r.classList.contains("next"),
-  go: [...r.querySelectorAll("[data-go]")].map(b => b.dataset.go).join(",") || null, text: r.querySelector(".tr-note, .rb-how")?.textContent || "",
-  list: r.querySelectorAll(".rb-how li").length})));
-const step = async what => (await steps()).find(s => s.what === what);
+  const steps = () => page.$$eval("#rbStart .rb-step", rows => rows.map(r => ({
+    what: r.querySelector(".rb-found span")?.textContent, done: r.classList.contains("done"), next: r.classList.contains("next"),
+    go: [...r.querySelectorAll("[data-go]")].map(b => b.dataset.go).join(",") || null, text: r.querySelector(".tr-note, .rb-how")?.textContent || "",
+    list: r.querySelectorAll(".rb-how li").length})));
+  const step = async what => (await steps()).find(s => s.what === what);
 
-// Before a duck is there: the first start is the panel's first section, open, and begins with installing.
-check(await page.$eval("#robot .sec", s => s.dataset.rsec === "start" && !s.classList.contains("closed")), "the first start is the panel's first section, open");
-let s = await steps();
-check(s.length === 2 && s[0].what === "Install Kern on the duck" && s[0].next && !s[0].done && s[1].what === "Connect to the duck",
-      "without a duck: install, then connect (" + JSON.stringify(s.map(x => x.what)) + ")");
-check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace",
-      "the install command is there to copy");
-check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
-// What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
-const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
-check(JSON.stringify(await shown()) === JSON.stringify(["start", "calib", "link", "walk", "pad", "camera", "audio", "power"]) &&
-      /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
-await page.click("#rbMore");
-check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
-await page.click("#rbMore");
-check((await shown()).length === 8, "... and one hides them again");
-// The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
-const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
-  name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
-  go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled, free: !c.querySelector("#rbFree").disabled}));
-let c = await card();
-// (the card in its holder, which keeps it at the panel's top)
-check(await page.$eval("#robot > :first-child", e => e.firstElementChild?.id === "rbCard") && !c.go && !c.halt && !c.free && c.dot === "off" && c.state.length > 0,
-      "the card is the panel's first thing; without a duck it says so and nothing can be pressed (" + JSON.stringify(c) + ")");
+  // Before a duck is there: the first start is the panel's first section, open, and begins with installing.
+  check(await page.$eval("#robot .sec", s => s.dataset.rsec === "start" && !s.classList.contains("closed")), "the first start is the panel's first section, open");
+  let s = await steps();
+  check(s.length === 2 && s[0].what === "Install Kern on the duck" && s[0].next && !s[0].done && s[1].what === "Connect to the duck",
+        "without a duck: install, then connect (" + JSON.stringify(s.map(x => x.what)) + ")");
+  check(await page.$eval("#rbStart .rb-cmd", e => e.textContent) === "curl -fsSL https://kernengine.de/robot/install.sh | sudo bash -s -- --replace",
+        "the install command is there to copy");
+  check(await page.$eval("#rbStart [data-copy]", b => !b.disabled) && await page.$eval("#rbStart [data-go=link]", b => !b.disabled), "its buttons work without a duck");
+  // What one uses with a duck that is set up is what the panel shows; setting up and tools are behind one button.
+  const shown = () => page.$$eval("#robot > .sec", s => s.filter(e => getComputedStyle(e).display !== "none").map(e => e.dataset.rsec));
+  check(JSON.stringify(await shown()) === JSON.stringify(["start", "calib", "link", "walk", "pad", "camera", "audio", "power"]) &&
+        /^Setting up and tools \(\d+\)$/.test(await page.textContent("#rbMore")), "the panel shows the everyday sections; setting up and tools wait behind one button (" + (await shown()).join(" ") + ")");
+  await page.click("#rbMore");
+  check((await shown()).length >= 20 && /^Hide setting up and tools$/.test(await page.textContent("#rbMore")), "one press shows them all (" + (await shown()).length + " sections)");
+  await page.click("#rbMore");
+  check((await shown()).length === 8, "... and one hides them again");
+  // The card at the top: the duck in one sentence, and Start, Stop, Release all. Without a duck nothing to press.
+  const card = () => page.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, dot: c.querySelector("#rbDot").className.replace("rb-dot", "").trim(),
+    name: c.querySelector("#rbCardName").textContent, battery: c.querySelector("#rbCardBattery").textContent,
+    go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled, free: !c.querySelector("#rbFree").disabled}));
+  let c = await card();
+  // (the card in its holder, which keeps it at the panel's top)
+  check(await page.$eval("#robot > :first-child", e => e.firstElementChild?.id === "rbCard") && !c.go && !c.halt && !c.free && c.dot === "off" && c.state.length > 0,
+        "the card is the panel's first thing; without a duck it says so and nothing can be pressed (" + JSON.stringify(c) + ")");
 
-// Connecting: both get their tick, the duck's own checklist follows, and exactly one step is the next.
-await page.fill("#rbAddress", "127.0.0.1:" + port);
-await page.click("#rbConnect");
-check(await until(async () => (await steps()).length >= 10), "connected: the duck's checklist is in the first start");
-s = await steps();
-check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined), "installing and connecting are ticked");
-check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Motion allowed", "Gamepad", "Emergency stop tried",
-      "Weighed", "Stood", "Walked a few steps", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
-check(s.filter(x => x.next).length === 1, "exactly one step is the next");
-check(await until(async () => /V · \d+ %/.test((await card()).battery)), "connected: the card names the duck and its battery");
-c = await card();
-check(/^Virtual duck · 127\.0\.0\.1:/.test(c.name) && /Set it up first/.test(c.state) && !c.go && c.free, "a duck that may not move yet: the card says to set it up first, Start is off (" + JSON.stringify(c) + ")");
-// An open duck - as it is installed - is secured from here: one press, the duck makes its key, this device keeps it.
-await page.evaluate(() => document.querySelector("#rbAccess").closest(".sec").classList.remove("closed"));
-check(await page.locator("#rbSecure").isVisible() && await page.locator("#rbNewKey").isHidden() && /^Open: anyone/.test(await page.textContent("#rbAccessNote")),
-      "an open duck says that anyone in its network can drive it, with the button that secures it");
-await page.click("#rbSecure");
-check(await until(async () => /^Secured:/.test(await page.textContent("#rbAccessNote"))) && await page.locator("#rbNewKey").isVisible() && await page.locator("#rbSecure").isHidden(),
-      "Secure it: the duck is secured, and the button now offers a new key");
-const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("kern-studio.robot-keys.v1") || "{}"))[0] || "");
-const firstKey = await kept();
-check(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/.test(firstKey), "this device keeps the duck's key");
-await page.click("#rbNewKey");
-check(await until(async () => { const k = await kept(); return k !== firstKey && /^[a-z2-7]{4}-/.test(k); }), "New key: another key, kept here");
-// Tailscale from the panel: one press, Tailscale's login as a link to open, and the duck is reached from anywhere.
-check(await page.locator("#rbTsGo").isVisible() && /One press sets it up on the board/.test(await page.textContent("#rbTsNote")), "a duck outside a tailnet: the panel offers to set Tailscale up, with one button");
-await page.click("#rbTsGo");
-check(await until(() => page.locator("#rbTsLogin").isVisible(), 20000) && await page.getAttribute("#rbTsLogin", "href") === "https://login.tailscale.com/a/1a2b3c4d" &&
-      /open the link and log the board in/.test(await page.textContent("#rbTsNote")) && await page.locator("#rbTsGo").isHidden(),
-      "the set-up runs on the board, and Tailscale's login is a link in the panel (" + await page.textContent("#rbTsNote") + ")");
-fs.writeFileSync(path.join(tsOut, "logged-in"), "");   // (its owner opened the link and logged the board in)
-check(await until(async () => /^From anywhere, for the devices of your tailnet/.test(await page.textContent("#rbTsNote")), 20000) && await page.locator("#rbTsLogin").isHidden(),
-      "logged in: the panel says the duck is reached from anywhere");
-check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
-// The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
-const first = s.find(x => x.next);
-check(first.what === "Servo zeros" && first.go === "calib" && /joint by joint, with a picture/.test(first.text), "the next step says what to do and where: one button (" + JSON.stringify(first) + ")");
-await page.$eval('[data-rsec="calib"]', e => e.classList.add("closed"));
-await page.click('#rbStart .rb-step.next [data-go="calib"]');
-check(await until(() => page.$eval('[data-rsec="calib"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
-// (by hand it goes too - a tool, that opens with setting up and tools)
-check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration by hand is closed before");
-await page.evaluate(() => window.KernStudio.robot.go("zero"));
-check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))) && (await shown()).includes("zero") && (await shown()).length >= 20, "... a tool is shown with setting up and tools");
+  // Connecting: both get their tick, the duck's own checklist follows, and exactly one step is the next.
+  await page.fill("#rbAddress", "127.0.0.1:" + port);
+  await page.click("#rbConnect");
+  check(await until(async () => (await steps()).length >= 10), "connected: the duck's checklist is in the first start");
+  s = await steps();
+  check(s[0].done && s[1].done && !s[0].text && !s.some(x => x.what === undefined), "installing and connecting are ticked");
+  check(JSON.stringify(s.slice(2).map(x => x.what)) === JSON.stringify(["Servo zeros", "IMU mounting", "Motion allowed", "Gamepad", "Emergency stop tried",
+        "Weighed", "Stood", "Walked a few steps", "Measure one servo (bench)"]), "the steps in the order to do them (" + JSON.stringify(s.slice(2).map(x => x.what)) + ")");
+  check(s.filter(x => x.next).length === 1, "exactly one step is the next");
+  check(await until(async () => /V · \d+ %/.test((await card()).battery)), "connected: the card names the duck and its battery");
+  c = await card();
+  check(/^Virtual duck · 127\.0\.0\.1:/.test(c.name) && /Set it up first/.test(c.state) && !c.go && c.free, "a duck that may not move yet: the card says to set it up first, Start is off (" + JSON.stringify(c) + ")");
+  // An open duck - as it is installed - is secured from here: one press, the duck makes its key, this device keeps it.
+  await page.evaluate(() => document.querySelector("#rbAccess").closest(".sec").classList.remove("closed"));
+  check(await page.locator("#rbSecure").isVisible() && await page.locator("#rbNewKey").isHidden() && /^Open: anyone/.test(await page.textContent("#rbAccessNote")),
+        "an open duck says that anyone in its network can drive it, with the button that secures it");
+  await page.click("#rbSecure");
+  check(await until(async () => /^Secured:/.test(await page.textContent("#rbAccessNote"))) && await page.locator("#rbNewKey").isVisible() && await page.locator("#rbSecure").isHidden(),
+        "Secure it: the duck is secured, and the button now offers a new key");
+  const kept = () => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("kern-studio.robot-keys.v1") || "{}"))[0] || "");
+  const firstKey = await kept();
+  check(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/.test(firstKey), "this device keeps the duck's key");
+  await page.click("#rbNewKey");
+  check(await until(async () => { const k = await kept(); return k !== firstKey && /^[a-z2-7]{4}-/.test(k); }), "New key: another key, kept here");
+  // Tailscale from the panel: one press, Tailscale's login as a link to open, and the duck is reached from anywhere.
+  check(await page.locator("#rbTsGo").isVisible() && /One press sets it up on the board/.test(await page.textContent("#rbTsNote")), "a duck outside a tailnet: the panel offers to set Tailscale up, with one button");
+  await page.click("#rbTsGo");
+  check(await until(() => page.locator("#rbTsLogin").isVisible(), 20000) && await page.getAttribute("#rbTsLogin", "href") === "https://login.tailscale.com/a/1a2b3c4d" &&
+        /open the link and log the board in/.test(await page.textContent("#rbTsNote")) && await page.locator("#rbTsGo").isHidden(),
+        "the set-up runs on the board, and Tailscale's login is a link in the panel (" + await page.textContent("#rbTsNote") + ")");
+  fs.writeFileSync(path.join(tsOut, "logged-in"), "");   // (its owner opened the link and logged the board in)
+  check(await until(async () => /^From anywhere, for the devices of your tailnet/.test(await page.textContent("#rbTsNote")), 20000) && await page.locator("#rbTsLogin").isHidden(),
+        "logged in: the panel says the duck is reached from anywhere");
+  check((await page.$$eval("#rbShare code", c => c.map(e => e.textContent))).includes("https://duck-test.tail0000.ts.net/"), "... and gives the tailnet's link for other devices");
+  // The virtual duck's calibration: IMU and motion are set, its zeros are not - the zeros are next, and their button opens that section.
+  const first = s.find(x => x.next);
+  check(first.what === "Servo zeros" && first.go === "calib" && /joint by joint, with a picture/.test(first.text), "the next step says what to do and where: one button (" + JSON.stringify(first) + ")");
+  await page.$eval('[data-rsec="calib"]', e => e.classList.add("closed"));
+  await page.click('#rbStart .rb-step.next [data-go="calib"]');
+  check(await until(() => page.$eval('[data-rsec="calib"]', e => !e.classList.contains("closed"))), "Open opens the step's section");
+  // (by hand it goes too - a tool, that opens with setting up and tools)
+  check(await page.$eval('[data-rsec="zero"]', e => e.classList.contains("closed")), "the zero calibration by hand is closed before");
+  await page.evaluate(() => window.KernStudio.robot.go("zero"));
+  check(await until(() => page.$eval('[data-rsec="zero"]', e => !e.classList.contains("closed"))) && (await shown()).includes("zero") && (await shown()).length >= 20, "... a tool is shown with setting up and tools");
 
-// What the duck does gets its tick by itself: the emergency stop, standing, walking.
-check(!(await step("Emergency stop tried")).done && !(await step("Stood")).done, "not stopped and not stood yet");
-// (the virtual duck's zeros stay as they are: the steps after it are done by hand, as an owner may)
-await page.evaluate(() => window.KernStudio.robot.go("servos"));
-await page.click("#rbHoldAll");
-await page.click("#rbRelease");
-check(await until(async () => (await step("Emergency stop tried")).done, 15000), "the emergency stop gets its tick by itself");
-// "Motion allowed": the calibration file allows motion (the virtual duck's zeros and IMU mount are taken as done here).
-check(!(await step("Motion allowed")).done, "motion is not allowed yet");
-await page.evaluate(() => window.KernStudio.robot.go("file"));
-await page.fill("#rbFile", "");   // (so what is edited below is what this Load brings, not an earlier one's answer arriving late)
-await page.click("#rbLoad");
-check(await until(async () => /motion_enabled/.test(await page.inputValue("#rbFile"))), "the calibration file is read");
-await page.fill("#rbFile", (await page.inputValue("#rbFile")).replace(/imu_mount_verified\s*=\s*false/, "imu_mount_verified = true").replace(/\bcalibrated\s*=\s*false/g, "calibrated = true"));
-await page.click("#rbSave");
-check(await until(async () => (await step("IMU mounting")).done && (await step("Servo zeros")).done, 15000) && !(await step("Motion allowed")).done, "zeros and the IMU's mount taken as done: motion is still not allowed");
-// (allowing motion is one press in the first start - the step's button, once zeros and IMU are done; nobody edits the file for it)
-await page.evaluate(() => window.KernStudio.robot.go("start"));
-check(await until(() => page.locator("#rbStart [data-allow]").isVisible()), "the first start offers to allow motion, by a button");
-await page.click("#rbStart [data-allow]");
-check(await until(async () => (await step("Motion allowed")).done && (await step("IMU mounting")).done, 15000), "allowing motion in the calibration file gets its tick");
-await page.evaluate(() => window.KernStudio.robot.go("walk"));
-// (The virtual duck's IMU never moves while its legs do - to the pause when lifted it is a duck held in the air,
-// and while it stands that pause is on: here it is switched off, as for a duck on a stand.)
-await page.selectOption("#rbPickup", "off");
-await page.click("#rbHoldAll");
-await page.click("#rbWalk");
-check(await until(async () => (await step("Stood")).done, 30000), "standing on Kern's controller gets its tick (" + await page.locator("#rbWalkState").textContent() + " | " + await page.locator("#toast").textContent() + ")");
-await page.$eval("#rbVx", e => { e.value = 0.3; e.dispatchEvent(new Event("input")); });
-check(await until(async () => (await step("Walked a few steps")).done, 40000), "walking a few steps gets its tick");
-// (a command to go lasts half a second and the page renews it; on a page that draws a frame or two a second it lapses now and then)
-check(await until(async () => { c = await card(); return /^Walks\./.test(c.state) && c.dot === "on" && !c.go && c.halt; }, 15000), "while it walks the card says so, Stop is on, Start off (" + JSON.stringify(c) + ")");
-await page.click("#rbWalkStop");
-// Start and Stop on the card: one press and the duck rises and stands on its controller; one press and the controller lets go.
-check(await until(async () => { const k = await card(); return /^Stands still \(servos held\)/.test(k.state) && k.go && !k.halt && k.dot === "idle"; }, 15000),
-      "stopped: the card says it stands still, Start is on (" + JSON.stringify(await card()) + ")");
-check(!(await page.locator("#rbStick").isVisible()), "the card has no stick while the controller does not have the duck");
-await page.click("#rbGo");
-check(await until(async () => { const k = await card(); return /^Stands\. Ready to walk\./.test(k.state) && k.halt && !k.go && k.dot === "on"; }, 30000),
-      "Start: the duck rises and stands on its controller (" + JSON.stringify(await card()) + ")");
-// The card's stick: dragged, the duck walks; let go, it stands - without opening a section. It is not a gamepad to the
-// first start, and the card stays at the panel's top however far the panel is scrolled: Stop is always there.
-{
-  check(await until(() => page.locator("#rbStick").isVisible()), "on its controller the card shows a stick");
-  const pad = await page.locator("#rbStick").boundingBox(), mx = pad.x + pad.width / 2, my = pad.y + pad.height / 2;
-  // What the duck is told is seen through a connection of the test's own, not on the card: the daemon lets go of a
-  // page's stick half a second after its last message, and the page sends when it is its turn - on software GL, this
-  // test's renderer, that is not ten times a second (measured in a workspace with two cores: 9 to 14 messages in 1.1
-  // to 3.7 s of holding, and this check on the card's text failed once in three runs): the duck walks in pieces there,
-  // and the card's text of an instant says either. (That the card says "Walks." is checked above, with the sliders.)
-  const told = [];
-  const watch = new WebSocket(`ws://127.0.0.1:${port}/robot/ws`);
-  await new Promise((done, failed) => { watch.onopen = done; watch.onerror = () => failed(new Error("the test's own connection to the duck")); });
-  watch.onmessage = e => { const m = JSON.parse(e.data); if (m.t === "state") told.push([Date.now(), !!m.commanded]); };
-  watch.send(JSON.stringify({seq: 1, op: "telemetry", on: true}));
-  check(await until(() => told.length > 3) && told.every(([, on]) => !on), "(before the stick is touched the duck is told nothing)");
-  await page.mouse.move(mx, my);
-  await page.mouse.down();
-  await page.mouse.move(mx, my - 30, {steps: 4});
-  check(await until(() => told.some(([, on]) => on), 15000) && await page.$eval("#rbStick", e => e.classList.contains("held")), "the stick pushed forward: the duck is told to walk");
-  await page.$eval("#robotPanel", e => { for (let n = e.querySelector("#robot"); n && n !== e.parentElement; n = n.parentElement) n.scrollTop = 1e6; });
-  const top = await page.$eval("#robotPanel", e => e.getBoundingClientRect().top);
-  const halt = await page.locator("#rbHalt").boundingBox();
-  check(await page.$eval("#robotPanel", e => [e, ...e.querySelectorAll("*")].some(n => n.scrollTop > 100)) && halt && halt.y >= top && halt.y + halt.height <= 800,
-        `the panel scrolled to its end: the card with Stop stays at its top (${JSON.stringify(halt)})`);
-  await page.mouse.up();
-  // (let go: the stick's rest is sent at once; from then on nothing tells the duck to walk)
-  check(await until(async () => !(await page.$eval("#rbStick", e => e.classList.contains("held")))), "the stick let go is at rest");
-  await new Promise(r => setTimeout(r, 1000));
-  const since = Date.now();
-  await new Promise(r => setTimeout(r, 2000));
-  const after = told.filter(([at]) => at >= since);
-  check(after.length > 10 && after.every(([, on]) => !on), `... and the duck stands: told nothing for two seconds (${after.filter(([, on]) => on).length} of ${after.length} said walk)`);
-  watch.close();
-  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 15000), "the card says that it stands, ready (" + JSON.stringify(await card()) + ")");
-  check(!(await step("Gamepad")).done, "the stick is not the gamepad of the first start");
-  await page.$eval("#robotPanel", e => { for (const n of [e, ...e.querySelectorAll("*")]) n.scrollTop = 0; });
-}
-await page.click("#rbHalt");
-check(await until(async () => /^Stands still/.test((await card()).state), 15000), "Stop: the controller lets go, the duck stands");
-check(!(await page.locator("#rbStick").isVisible()), "... and the stick is gone with it");
-// Release all is the emergency stop; Start after it holds the servos again first, then rises.
-await page.click("#rbFree");
-check(await until(async () => { const k = await card(); return /^Everything released/.test(k.state) && k.go; }, 15000), "Release all: the card says that everything is free (" + JSON.stringify(await card()) + ")");
-await page.click("#rbGo");
-check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "Start after a release holds the servos again and rises (" + JSON.stringify(await card()) + ")");
-await page.click("#rbHalt");
-check(await until(async () => /^Stands still/.test((await card()).state), 15000), "... and Stop again");
-
-// One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): a second one that opens the same duck
-// watches - its card says so, Start is off, Stop stays -, is refused in plain words, and takes over by one button.
-{
+  // What the duck does gets its tick by itself: the emergency stop, standing, walking.
+  check(!(await step("Emergency stop tried")).done && !(await step("Stood")).done, "not stopped and not stood yet");
+  // (the virtual duck's zeros stay as they are: the steps after it are done by hand, as an owner may)
+  await page.evaluate(() => window.KernStudio.robot.go("servos"));
+  await page.click("#rbHoldAll");
+  await page.click("#rbRelease");
+  check(await until(async () => (await step("Emergency stop tried")).done, 15000), "the emergency stop gets its tick by itself");
+  // "Motion allowed": the calibration file allows motion (the virtual duck's zeros and IMU mount are taken as done here).
+  check(!(await step("Motion allowed")).done, "motion is not allowed yet");
+  await page.evaluate(() => window.KernStudio.robot.go("file"));
+  await page.fill("#rbFile", "");   // (so what is edited below is what this Load brings, not an earlier one's answer arriving late)
+  await page.click("#rbLoad");
+  check(await until(async () => /motion_enabled/.test(await page.inputValue("#rbFile"))), "the calibration file is read");
+  await page.fill("#rbFile", (await page.inputValue("#rbFile")).replace(/imu_mount_verified\s*=\s*false/, "imu_mount_verified = true").replace(/\bcalibrated\s*=\s*false/g, "calibrated = true"));
+  await page.click("#rbSave");
+  check(await until(async () => (await step("IMU mounting")).done && (await step("Servo zeros")).done, 15000) && !(await step("Motion allowed")).done, "zeros and the IMU's mount taken as done: motion is still not allowed");
+  // (allowing motion is one press in the first start - the step's button, once zeros and IMU are done; nobody edits the file for it)
+  await page.evaluate(() => window.KernStudio.robot.go("start"));
+  check(await until(() => page.locator("#rbStart [data-allow]").isVisible()), "the first start offers to allow motion, by a button");
+  await page.click("#rbStart [data-allow]");
+  check(await until(async () => (await step("Motion allowed")).done && (await step("IMU mounting")).done, 15000), "allowing motion in the calibration file gets its tick");
+  await page.evaluate(() => window.KernStudio.robot.go("walk"));
+  // (The virtual duck's IMU never moves while its legs do - to the pause when lifted it is a duck held in the air,
+  // and while it stands that pause is on: here it is switched off, as for a duck on a stand.)
+  await page.selectOption("#rbPickup", "off");
+  await page.click("#rbHoldAll");
+  await page.click("#rbWalk");
+  check(await until(async () => (await step("Stood")).done, 30000), "standing on Kern's controller gets its tick (" + await page.locator("#rbWalkState").textContent() + " | " + await page.locator("#toast").textContent() + ")");
+  await page.$eval("#rbVx", e => { e.value = 0.3; e.dispatchEvent(new Event("input")); });
+  check(await until(async () => (await step("Walked a few steps")).done, 40000), "walking a few steps gets its tick");
+  // (a command to go lasts half a second and the page renews it; on a page that draws a frame or two a second it lapses now and then)
+  check(await until(async () => { c = await card(); return /^Walks\./.test(c.state) && c.dot === "on" && !c.go && c.halt; }, 15000), "while it walks the card says so, Stop is on, Start off (" + JSON.stringify(c) + ")");
+  await page.click("#rbWalkStop");
+  // Start and Stop on the card: one press and the duck rises and stands on its controller; one press and the controller lets go.
+  check(await until(async () => { const k = await card(); return /^Stands still \(servos held\)/.test(k.state) && k.go && !k.halt && k.dot === "idle"; }, 15000),
+        "stopped: the card says it stands still, Start is on (" + JSON.stringify(await card()) + ")");
+  check(!(await page.locator("#rbStick").isVisible()), "the card has no stick while the controller does not have the duck");
   await page.click("#rbGo");
-  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "(the first device has the duck standing on its controller)");
-  const second = await browser.newContext({viewport: {width: 1280, height: 800}});
-  const other = await second.newPage();
-  await other.goto(base + `/kern/web/studio/index.html?lang=en&robot=127.0.0.1:${port}`);
-  await other.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
-  const seen = () => other.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled,
-    free: !c.querySelector("#rbFree").disabled, take: !c.querySelector("#rbTake").hidden, stick: !c.querySelector("#rbStick").hidden}));
-  check(await until(async () => { const k = await seen(); return /^Another device has the duck's controls\./.test(k.state) && !k.go && k.halt && k.free && k.take && !k.stick; }, 60000),
-        "a second device watches: its card says who drives, Start is off, Stop and Release all stay, no stick (" + JSON.stringify(await seen().catch(() => null)) + ")");
-  await other.evaluate(() => window.KernStudio.robot.go("walk"));
-  await other.click("#rbWalk");
-  check(await until(async () => /Another device has the duck's controls\. Take over/.test(await other.locator("#toast").textContent().catch(() => ""))), "what it asks of the duck is refused in plain words (" + await other.locator("#toast").textContent() + ")");
-  check(/^Stands\. Ready to walk\./.test((await card()).state) && !(await page.locator("#rbTake").isVisible()), "the first device goes on driving");
-  await other.click("#rbTake");
-  check(await until(async () => { const k = await seen(); return /^Stands\. Ready to walk\./.test(k.state) && !k.take && k.stick; }, 15000), "Take over: the second device drives (" + JSON.stringify(await seen()) + ")");
-  check(await until(async () => /^Another device has the duck's controls\./.test((await card()).state) && await page.locator("#rbTake").isVisible() && !(await page.locator("#rbStick").isVisible()), 15000),
-        "... and the first one watches (" + JSON.stringify(await card()) + ")");
-  // the watching device may stop; and when the driving one is gone, the controls are free again
+  check(await until(async () => { const k = await card(); return /^Stands\. Ready to walk\./.test(k.state) && k.halt && !k.go && k.dot === "on"; }, 30000),
+        "Start: the duck rises and stands on its controller (" + JSON.stringify(await card()) + ")");
+  // The card's stick: dragged, the duck walks; let go, it stands - without opening a section. It is not a gamepad to the
+  // first start, and the card stays at the panel's top however far the panel is scrolled: Stop is always there.
+  {
+    check(await until(() => page.locator("#rbStick").isVisible()), "on its controller the card shows a stick");
+    const pad = await page.locator("#rbStick").boundingBox(), mx = pad.x + pad.width / 2, my = pad.y + pad.height / 2;
+    // What the duck is told is seen through a connection of the test's own, not on the card: the daemon lets go of a
+    // page's stick half a second after its last message, and the page sends when it is its turn - on software GL, this
+    // test's renderer, that is not ten times a second (measured in a workspace with two cores: 9 to 14 messages in 1.1
+    // to 3.7 s of holding, and this check on the card's text failed once in three runs): the duck walks in pieces there,
+    // and the card's text of an instant says either. (That the card says "Walks." is checked above, with the sliders.)
+    const told = [];
+    const watch = new WebSocket(`ws://127.0.0.1:${port}/robot/ws`);
+    await new Promise((done, failed) => { watch.onopen = done; watch.onerror = () => failed(new Error("the test's own connection to the duck")); });
+    watch.onmessage = e => { const m = JSON.parse(e.data); if (m.t === "state") told.push([Date.now(), !!m.commanded]); };
+    watch.send(JSON.stringify({seq: 1, op: "telemetry", on: true}));
+    check(await until(() => told.length > 3) && told.every(([, on]) => !on), "(before the stick is touched the duck is told nothing)");
+    await page.mouse.move(mx, my);
+    await page.mouse.down();
+    await page.mouse.move(mx, my - 30, {steps: 4});
+    check(await until(() => told.some(([, on]) => on), 15000) && await page.$eval("#rbStick", e => e.classList.contains("held")), "the stick pushed forward: the duck is told to walk");
+    await page.$eval("#robotPanel", e => { for (let n = e.querySelector("#robot"); n && n !== e.parentElement; n = n.parentElement) n.scrollTop = 1e6; });
+    const top = await page.$eval("#robotPanel", e => e.getBoundingClientRect().top);
+    const halt = await page.locator("#rbHalt").boundingBox();
+    check(await page.$eval("#robotPanel", e => [e, ...e.querySelectorAll("*")].some(n => n.scrollTop > 100)) && halt && halt.y >= top && halt.y + halt.height <= 800,
+          `the panel scrolled to its end: the card with Stop stays at its top (${JSON.stringify(halt)})`);
+    await page.mouse.up();
+    // (let go: the stick's rest is sent at once; from then on nothing tells the duck to walk)
+    check(await until(async () => !(await page.$eval("#rbStick", e => e.classList.contains("held")))), "the stick let go is at rest");
+    await new Promise(r => setTimeout(r, 1000));
+    const since = Date.now();
+    await new Promise(r => setTimeout(r, 2000));
+    const after = told.filter(([at]) => at >= since);
+    check(after.length > 10 && after.every(([, on]) => !on), `... and the duck stands: told nothing for two seconds (${after.filter(([, on]) => on).length} of ${after.length} said walk)`);
+    watch.close();
+    check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 15000), "the card says that it stands, ready (" + JSON.stringify(await card()) + ")");
+    check(!(await step("Gamepad")).done, "the stick is not the gamepad of the first start");
+    await page.$eval("#robotPanel", e => { for (const n of [e, ...e.querySelectorAll("*")]) n.scrollTop = 0; });
+  }
   await page.click("#rbHalt");
-  check(await until(async () => /Stands still/.test((await seen()).state), 15000), "the watching device stops the duck (" + JSON.stringify(await seen()) + ")");
-  await other.close();
-  await second.close();
-  check(await until(async () => !(await page.locator("#rbTake").isVisible()) && /^Stands still/.test((await card()).state), 15000), "the driving device gone: the first one's card is its own again (" + JSON.stringify(await card()) + ")");
+  check(await until(async () => /^Stands still/.test((await card()).state), 15000), "Stop: the controller lets go, the duck stands");
+  check(!(await page.locator("#rbStick").isVisible()), "... and the stick is gone with it");
+  // Release all is the emergency stop; Start after it holds the servos again first, then rises.
+  await page.click("#rbFree");
+  check(await until(async () => { const k = await card(); return /^Everything released/.test(k.state) && k.go; }, 15000), "Release all: the card says that everything is free (" + JSON.stringify(await card()) + ")");
+  await page.click("#rbGo");
+  check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "Start after a release holds the servos again and rises (" + JSON.stringify(await card()) + ")");
+  await page.click("#rbHalt");
+  check(await until(async () => /^Stands still/.test((await card()).state), 15000), "... and Stop again");
+
+  // One device has the duck's controls (docs/roboter.md "Ein Gerät steuert"): a second one that opens the same duck
+  // watches - its card says so, Start is off, Stop stays -, is refused in plain words, and takes over by one button.
+  {
+    await page.click("#rbGo");
+    check(await until(async () => /^Stands\. Ready to walk\./.test((await card()).state), 30000), "(the first device has the duck standing on its controller)");
+    const second = await browser.newContext({viewport: {width: 1280, height: 800}});
+    const other = await second.newPage();
+    await other.goto(base + `/kern/web/studio/index.html?lang=en&robot=127.0.0.1:${port}`);
+    await other.waitForFunction(() => window.KernStudio, null, {timeout: 180000});
+    const seen = () => other.$eval("#rbCard", c => ({state: c.querySelector("#rbCardState").textContent, go: !c.querySelector("#rbGo").disabled, halt: !c.querySelector("#rbHalt").disabled,
+      free: !c.querySelector("#rbFree").disabled, take: !c.querySelector("#rbTake").hidden, stick: !c.querySelector("#rbStick").hidden}));
+    check(await until(async () => { const k = await seen(); return /^Another device has the duck's controls\./.test(k.state) && !k.go && k.halt && k.free && k.take && !k.stick; }, 60000),
+          "a second device watches: its card says who drives, Start is off, Stop and Release all stay, no stick (" + JSON.stringify(await seen().catch(() => null)) + ")");
+    await other.evaluate(() => window.KernStudio.robot.go("walk"));
+    await other.click("#rbWalk");
+    check(await until(async () => /Another device has the duck's controls\. Take over/.test(await other.locator("#toast").textContent().catch(() => ""))), "what it asks of the duck is refused in plain words (" + await other.locator("#toast").textContent() + ")");
+    check(/^Stands\. Ready to walk\./.test((await card()).state) && !(await page.locator("#rbTake").isVisible()), "the first device goes on driving");
+    await other.click("#rbTake");
+    check(await until(async () => { const k = await seen(); return /^Stands\. Ready to walk\./.test(k.state) && !k.take && k.stick; }, 15000), "Take over: the second device drives (" + JSON.stringify(await seen()) + ")");
+    check(await until(async () => /^Another device has the duck's controls\./.test((await card()).state) && await page.locator("#rbTake").isVisible() && !(await page.locator("#rbStick").isVisible()), 15000),
+          "... and the first one watches (" + JSON.stringify(await card()) + ")");
+    // the watching device may stop; and when the driving one is gone, the controls are free again
+    await page.click("#rbHalt");
+    check(await until(async () => /Stands still/.test((await seen()).state), 15000), "the watching device stops the duck (" + JSON.stringify(await seen()) + ")");
+    await other.close();
+    await second.close();
+    check(await until(async () => !(await page.locator("#rbTake").isVisible()) && /^Stands still/.test((await card()).state), 15000), "the driving device gone: the first one's card is its own again (" + JSON.stringify(await card()) + ")");
+  }
+
+  // A network from a file: it takes the place it was trained for, and the duck goes on in the gait that uses it.
+  {
+    const gait = () => page.$eval("#rbGait", e => e.value);
+    check(await gait() === "alpha", "the gait nobody chose is alpha, the simulated duck's too");
+    await page.selectOption("#rbGait", "velstand");
+    check(await until(async () => (await page.evaluate(() => window.KernStudio.robot.call("hello"))).gait === "velstand", 15000), "... velstand is chosen by the field");
+    check(!(await page.getAttribute("#rbNetworkFile", "accept")), "any file can be chosen (a phone that does not know .onnx greys out nothing)");
+    await page.setInputFiles("#rbNetworkFile", path.resolve("kern/policies/standup_hd1910_heavy.onnx"));
+    check(await until(async () => await gait() === "alpha", 15000), "a stand-up network from a file: the duck goes on in the gait alpha");
+    const said = await page.evaluate(() => window.KernStudio.robot.call("hello"));
+    check(said.alpha_stand === "file" && said.gait === "alpha", `... and gets up with it (${said.alpha_stand}, ${said.gait})`);
+  }
+
+  // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
+  let w = await step("Weighed");
+  check(!w.done && await page.$eval("#rbWeight", e => e.value) === "", "not weighed yet");
+  check(/trained for 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)) && /0\.782 kg – 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)),
+        "the weight step says what the walking network was trained for and what the build weighs");
+  await page.fill("#rbWeight", "84");
+  await page.click("#rbWeightSave");
+  check(await until(async () => /between 0\.5 and 1\.5/.test(await page.locator("#toast").textContent())), "84 kg is refused, with the reason");
+  await page.fill("#rbWeight", "0,843");   // (a German comma)
+  await page.click("#rbWeightSave");
+  check(await until(async () => /\+23 g \(2\.8 %\)/.test(await page.$eval("#rbStart", e => e.textContent)), 15000) && await page.$eval("#rbWeight", e => e.value) === "843" && !(await step("Weighed")).done,
+        "the difference to the trained weight is said: +23 g (2.8 %) - and where it sits is still open");
+  // Where it sits: with the same scale under the front of its feet, the duck stiff in its standing pose. The step leads through it
+  // with a picture; what came of it is said in millimetres, with what to do - and the training for this duck is one press away.
+  check(await page.locator("#rbStart svg.rb-balance").isVisible() && (await page.$$eval("#rbStart .rb-how li", l => l.length)) >= 4, "how to measure it, with a picture");
+  await page.fill("#rbWeight", "782");   // (grams, as the scale says them)
+  await page.click("#rbWeightSave");
+  check(await until(async () => await page.$eval("#rbWeight", e => e.value) === "782", 15000), "782 g is taken as grams");
+  await page.click("#rbToesHold");
+  check(await until(async () => /stiff in its standing pose/i.test((await card()).state) || /standing pose/i.test((await card()).state), 30000), "the step makes it stiff itself (" + (await card()).state + ")");
+  check(await until(async () => /Then weigh it before the first Start/.test((await card()).state), 30000), "straight on both soles, and not weighed at its toes yet: the card sends it to the scale, not to Start (" + (await card()).state + ")");
+  await page.fill("#rbToes", "224");
+  check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbBalance").isVisible(); }, 40000), "what the scale shows is taken once it stands there (" + await page.locator("#toast").textContent() + ")");
+  const told = await page.$eval("#rbBalance", e => e.textContent);
+  check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
+  check(await until(async () => /weight sits too far back/.test((await card()).state), 15000), "the card does not send it off with that: it says so in place of Start (" + (await card()).state + ")");
+  await page.click("#rbTrain");
+  await page.waitForSelector("#trMass");   // (the Lehrer's window is built with the next picture)
+  check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
+        await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
+        "the Lehrer is set for this duck: its network, its weight and where that sits (" + JSON.stringify(await page.evaluate(() => ["trMass", "trToes", "trWhat", "trCompute", "trServo"].map(id => document.getElementById(id).value))) + ")");
+  await page.click("#trainerClose");
+  await page.click("#rbFree");   // (and out of the pose again: released, then held where it is)
+  check(await until(async () => /limp|released/i.test((await card()).state), 15000), "released again (" + (await card()).state + ")");
+  await page.$eval("#rbHoldAll", b => b.click());
+  check(await until(async () => /^Stands still/.test((await card()).state), 20000), "and held where it is (" + (await card()).state + ")");
+
+  // The gamepad is optional: it is never the step that holds the others up.
+  s = await steps();
+  check(!s.find(x => x.what === "Gamepad").next, "the gamepad is never the next step");
+
+  // In German: the same steps, translated.
+  await page.goto(base + "/kern/web/studio/index.html?lang=de");
+  await studioUp(page, "the module page, in German");
+  await page.click("#robotBtn");
+  await page.fill("#rbAddress", "127.0.0.1:" + port);
+  await page.click("#rbConnect");
+  check(await until(async () => (await steps()).length >= 10), "German: connected");
+  check(await until(async () => /^Steht still \(Servos gehalten\)/.test((await card()).state)) && await page.$eval("#rbHalt", b => b.textContent) === "Stopp" &&
+        await page.$eval("#rbFree", b => b.textContent) === "Alle loslassen", "German: the card in German (" + JSON.stringify(await card()) + ")");
+  s = await steps();
+  check(s[0].what === "Kern auf der Ente installieren" && s.some(x => x.what === "Gewogen" && x.done) && s.some(x => x.what === "Not-Aus ausprobiert" && x.done) &&
+        await page.$eval('[data-rsec="start"] .sec-head', e => e.textContent.trim()) === "Erster Start", "German: the first start in German (" + JSON.stringify(s.map(x => x.what)) + ")");
+  check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
 }
-
-// A network from a file: it takes the place it was trained for, and the duck goes on in the gait that uses it.
-{
-  const gait = () => page.$eval("#rbGait", e => e.value);
-  check(await gait() === "alpha", "the gait nobody chose is alpha, the simulated duck's too");
-  await page.selectOption("#rbGait", "velstand");
-  check(await until(async () => (await page.evaluate(() => window.KernStudio.robot.call("hello"))).gait === "velstand", 15000), "... velstand is chosen by the field");
-  check(!(await page.getAttribute("#rbNetworkFile", "accept")), "any file can be chosen (a phone that does not know .onnx greys out nothing)");
-  await page.setInputFiles("#rbNetworkFile", path.resolve("kern/policies/standup_hd1910_heavy.onnx"));
-  check(await until(async () => await gait() === "alpha", 15000), "a stand-up network from a file: the duck goes on in the gait alpha");
-  const said = await page.evaluate(() => window.KernStudio.robot.call("hello"));
-  check(said.alpha_stand === "file" && said.gait === "alpha", `... and gets up with it (${said.alpha_stand}, ${said.gait})`);
-}
-
-// The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
-let w = await step("Weighed");
-check(!w.done && await page.$eval("#rbWeight", e => e.value) === "", "not weighed yet");
-check(/trained for 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)) && /0\.782 kg – 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)),
-      "the weight step says what the walking network was trained for and what the build weighs");
-await page.fill("#rbWeight", "84");
-await page.click("#rbWeightSave");
-check(await until(async () => /between 0\.5 and 1\.5/.test(await page.locator("#toast").textContent())), "84 kg is refused, with the reason");
-await page.fill("#rbWeight", "0,843");   // (a German comma)
-await page.click("#rbWeightSave");
-check(await until(async () => /\+23 g \(2\.8 %\)/.test(await page.$eval("#rbStart", e => e.textContent)), 15000) && await page.$eval("#rbWeight", e => e.value) === "843" && !(await step("Weighed")).done,
-      "the difference to the trained weight is said: +23 g (2.8 %) - and where it sits is still open");
-// Where it sits: with the same scale under the front of its feet, the duck stiff in its standing pose. The step leads through it
-// with a picture; what came of it is said in millimetres, with what to do - and the training for this duck is one press away.
-check(await page.locator("#rbStart svg.rb-balance").isVisible() && (await page.$$eval("#rbStart .rb-how li", l => l.length)) >= 4, "how to measure it, with a picture");
-await page.fill("#rbWeight", "782");   // (grams, as the scale says them)
-await page.click("#rbWeightSave");
-check(await until(async () => await page.$eval("#rbWeight", e => e.value) === "782", 15000), "782 g is taken as grams");
-await page.click("#rbToesHold");
-check(await until(async () => /stiff in its standing pose/i.test((await card()).state) || /standing pose/i.test((await card()).state), 30000), "the step makes it stiff itself (" + (await card()).state + ")");
-check(await until(async () => /Then weigh it before the first Start/.test((await card()).state), 30000), "straight on both soles, and not weighed at its toes yet: the card sends it to the scale, not to Start (" + (await card()).state + ")");
-await page.fill("#rbToes", "224");
-check(await until(async () => { await page.click("#rbToesSave"); await page.waitForTimeout(1500); return page.locator("#rbBalance").isVisible(); }, 40000), "what the scale shows is taken once it stands there (" + await page.locator("#toast").textContent() + ")");
-const told = await page.$eval("#rbBalance", e => e.textContent);
-check(/5 mm further back than in the model/.test(told) && /by 3\.9 cm to the front/.test(told) && (await step("Weighed")).done, "it says where the weight sits and how far 100 g would have to move (" + told + ")");
-check(await until(async () => /weight sits too far back/.test((await card()).state), 15000), "the card does not send it off with that: it says so in place of Start (" + (await card()).state + ")");
-await page.click("#rbTrain");
-await page.waitForSelector("#trMass");   // (the Lehrer's window is built with the next picture)
-check(await until(async () => await page.$eval("#trMass", e => e.value) === "0.782" && /^0\.22[34]/.test(await page.$eval("#trToes", e => e.value)), 15000) &&
-      await page.$eval("#trWhat", e => e.value) === "velstand" && await page.$eval("#trCompute", e => e.value) === "mag" && await page.$eval("#trIterations", e => e.value) === "10000",
-      "the Lehrer is set for this duck: its network, its weight and where that sits (" + JSON.stringify(await page.evaluate(() => ["trMass", "trToes", "trWhat", "trCompute", "trServo"].map(id => document.getElementById(id).value))) + ")");
-await page.click("#trainerClose");
-await page.click("#rbFree");   // (and out of the pose again: released, then held where it is)
-check(await until(async () => /limp|released/i.test((await card()).state), 15000), "released again (" + (await card()).state + ")");
-await page.$eval("#rbHoldAll", b => b.click());
-check(await until(async () => /^Stands still/.test((await card()).state), 20000), "and held where it is (" + (await card()).state + ")");
-
-// The gamepad is optional: it is never the step that holds the others up.
-s = await steps();
-check(!s.find(x => x.what === "Gamepad").next, "the gamepad is never the next step");
-
-// In German: the same steps, translated.
-await page.goto(base + "/kern/web/studio/index.html?lang=de");
-await studioUp(page, "the module page, in German");
-await page.click("#robotBtn");
-await page.fill("#rbAddress", "127.0.0.1:" + port);
-await page.click("#rbConnect");
-check(await until(async () => (await steps()).length >= 10), "German: connected");
-check(await until(async () => /^Steht still \(Servos gehalten\)/.test((await card()).state)) && await page.$eval("#rbHalt", b => b.textContent) === "Stopp" &&
-      await page.$eval("#rbFree", b => b.textContent) === "Alle loslassen", "German: the card in German (" + JSON.stringify(await card()) + ")");
-s = await steps();
-check(s[0].what === "Kern auf der Ente installieren" && s.some(x => x.what === "Gewogen" && x.done) && s.some(x => x.what === "Not-Aus ausprobiert" && x.done) &&
-      await page.$eval('[data-rsec="start"] .sec-head', e => e.textContent.trim()) === "Erster Start", "German: the first start in German (" + JSON.stringify(s.map(x => x.what)) + ")");
-check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
 
 // How the duck is reached (docs/roboter.md "Zugang"): one opens the duck's own page - the link its installer prints.
 // It is Kern Studio as the duck serves it (the single file, as install_robotd.sh puts it there); it knows it is a
 // duck's, opens the Roboter panel and connects by itself. From the network the duck asks for its key: the link
 // carries it (#key=), the page keeps it for the duck and takes it out of the address bar.
-{
+if (part !== "panel") {
   stop();
   const web = path.join(tmp, "web"), key = "abcd-efgh-2345";
   fs.mkdirSync(path.join(web, "editor"), {recursive: true});
@@ -686,7 +691,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
 // with the version it has and the one it gets): the page asks the site itself, the button installs, and the card says
 // how it stands until the new daemon speaks. systemd and the site are stand-ins; the new daemon is this one again,
 // told to be another build.
-{
+if (part !== "panel") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "robot-update-")), bin = path.join(dir, "bin"), unit = path.join(dir, "unit-runs");
   fs.mkdirSync(bin);
   const old = {sha: "beef4567beef", version: 11, date: "2026-12-24"}, neu = {sha: "cafe1234cafe", version: 12, date: "2026-12-25"};
@@ -755,7 +760,7 @@ check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.joi
 
 // The page's own new version (index.html): it loads itself anew, never onto a server that is just gone (a duck that
 // installs an update ends its own web server for a moment), and the Roboter panel is open again afterwards.
-{
+if (part !== "panel") {
   const mine = "aaaaaaa1", theirs = "bbbbbbb2", html = fs.readFileSync(path.resolve("generated/studio.html"), "utf8").replace(/^<!--BUILD_SHA:[^>]*-->/, "");
   const fresh = await browser.newContext({viewport: {width: 390, height: 780}, hasTouch: true, isMobile: true, serviceWorkers: "block"});
   let served = mine, asked = 0, loads = 0, gone = false;
