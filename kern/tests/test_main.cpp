@@ -18343,9 +18343,7 @@ struct LehrersWalkingNetwork {
 
 /// The networks of a robot as the page loads them: each file of its table (game::walker_network_files) from kern/policies.
 void register_networks_of(std::string_view robot) {
-  std::vector<std::string> files = game::walker_network_files(robot);
-  files.push_back("play.onnx");   // (the page loads it for every duck; a level's duck uses it with its Kern extras on)
-  for (const std::string& own : files) {
+  for (const std::string& own : game::walker_network_files(robot)) {
     std::string path = __FILE__;
     path = path.substr(0, path.find_last_of('/')) + "/../policies/" + own;
     std::vector<u8> bytes;
@@ -18482,6 +18480,7 @@ TEST(the_example_levels_duck_lives_on_its_own_networks) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   load_duck_policies();
   register_networks_of(game::kBuiltDuck);
+  CHECK(load_play_policy());   // (the page loads it for every duck: the level must stand with it there)
   GameFixture f;
   const game::Level l = game::micro_duck_level();
   game::ActorId duck = 0;
@@ -19992,6 +19991,7 @@ TEST(micro_duck_example_level_runs) {
   // (its networks as the page and the packaged game load them: game::walker_network_files, and the play layer's)
   load_duck_policies();
   register_networks_of(game::kBuiltDuck);
+  CHECK(load_play_policy());   // (the page loads it for every duck: the level must stand with it there)
   game::Level l = game::micro_duck_level();
   CHECK(!l.logic.nodes.empty() && l.logic.comments.size() == 1);
   CHECK(no_errors(logic::check(l.logic)));
