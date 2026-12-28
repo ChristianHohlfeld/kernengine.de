@@ -607,6 +607,11 @@ json::Value actor_to_json(const Actor& a) {
       if (k.kern_extras) x.set("kernExtras", true);
       if (k.rollers) x.set("rollers", true);
       if (k.servo_delay != 0.02f) x.set("servoDelay", num(k.servo_delay));
+      // (the duck's own weights: only those that differ from its robot's)
+      if (std::isfinite(k.robot_mass)) x.set("robotMass", num(k.robot_mass));
+      if (std::isfinite(k.robot_head)) x.set("robotHead", num(k.robot_head));
+      if (std::isfinite(k.robot_head_forward)) x.set("robotHeadForward", num(k.robot_head_forward));
+      if (std::isfinite(k.robot_head_up)) x.set("robotHeadUp", num(k.robot_head_up));
     }
     x.set("maxSpeed", num(k.max_speed));
     x.set("acceleration", num(k.acceleration));
@@ -926,6 +931,10 @@ bool actor_from_json(const json::Value& v, Actor& a, std::string* error) {
       if (ServoProfile known; !duck_robot_named(k.servos, known)) kr.fail("servos: \"" + k.servos + "\" is no robot Kern knows (hd1910-heavy, hd1910, hd1910-b, xl330)");
       kr.boolean("rollers", k.rollers);
       kr.number("servoDelay", k.servo_delay, 0, 1);
+      kr.number("robotMass", k.robot_mass, kDuckBuildMassMin, kDuckBuildMassMax);
+      kr.number("robotHead", k.robot_head, kDuckBuildHeadMin, kDuckBuildHeadMax);
+      kr.number("robotHeadForward", k.robot_head_forward, -kDuckBuildHeadPlace, kDuckBuildHeadPlace);
+      kr.number("robotHeadUp", k.robot_head_up, -kDuckBuildHeadPlace, kDuckBuildHeadPlace);
       kr.number("maxSpeed", k.max_speed, 0, 1000);
       kr.number("acceleration", k.acceleration, 0, 1000);
       kr.number("turnRate", k.turn_rate, 0, 3600);

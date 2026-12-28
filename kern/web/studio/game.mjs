@@ -229,6 +229,9 @@ const I18N_DE = {
   "Ambience volume": "Atmosphärenlautstärke", "Reverb": "Hall", "Master volume": "Gesamtlautstärke", "Lit windows at night": "Erleuchtete Fenster bei Nacht",
   "Blocks per side": "Blöcke pro Seite", "Block pitch": "Blockraster", "Street width": "Straßenbreite", "Tallest building": "Höchstes Gebäude", "Trees": "Bäume",
   "Traffic cars": "Verkehr (Autos)", "Seed": "Seed", "Units": "Einheiten", "Pitch by speed": "Tonhöhe nach Tempo", "Engine loop": "Motorschleife",
+  "Weight and centre of mass": "Gewicht und Schwerpunkt", "Of it the head (neck, head, beak)": "Davon der Kopf (Hals, Kopf, Schnabel)",
+  "Head's centre of mass: forward": "Schwerpunkt des Kopfs: nach vorn", "Head's centre of mass: up": "Schwerpunkt des Kopfs: nach oben",
+  "Centre of mass (standing)": "Schwerpunkt (im Stand)", "a Micro Duck's head does not weigh that: measure again": "So viel wiegt der Kopf einer Micro Duck nicht: noch einmal messen",
   "Initial state": "Anfangszustand", "Walking network": "Laufnetz", "Actions to servo goals": "Aktionen zu Servo-Zielen",
   "Kern extras (ball play, sock fetching, beak in the pick)": "Kern-Extras (Ballspiel, Socke holen, Schnabel beim Greifen)",
 
@@ -898,6 +901,8 @@ const I18N_DE = {
 const I18N_PATTERNS = [
   // The guard, the controller's pace and its networks (kern_robotd).
   [/^it leans (\d+) degrees: the scale and what is under its heels must be about as high$/, "sie steht $1° schief: Waage und Buch müssen etwa gleich hoch sein"],
+  [/^(\d+) mm in front of the soles' middle, (\d+) mm high$/, "%1 mm vor der Mitte der Sohlen, %2 mm hoch"],
+  [/^(\d+) mm behind the soles' middle, (\d+) mm high$/, "%1 mm hinter der Mitte der Sohlen, %2 mm hoch"],
   [/^a servo reports a fault: (.+)$/, "Ein Servo meldet einen Fehler: $1", "deep"],
   [/^(\d+) \(([^()]+)\), (\d+ \(.+)$/, "$1 ($2), $3", "deep"], [/^(\d+) \((too much current|overloaded|too hot|encoder)\)$/, "$1 ($2)"],
   [/^servo (\d+) reports a fault: (.+) - take the battery out for a moment, then look at it$/, "Servo $1 meldet einen Fehler ($2): Nimm den Akku kurz ab und sieh dir den Servo dann an"],

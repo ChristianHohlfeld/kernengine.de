@@ -73,6 +73,13 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 | Laufen, `hd1910-chris` | läuft auf mag (Lauf `3b8c5827`, seit 28.12.2026 05:36, von `velocity_hd1910` aus; endet nach 3 bestandenen Prüfungen ab Runde 1500, höchstens 10 000). Bis es besteht, läuft die Ente auf `velocity_hd1910`. **Solange es läuft: `kern/servos/hd1910-chris.json` und seine Stufe in `mag-auftrag.json` nicht ändern.** |
 | velstand, HD-1910 | **bestanden** (Lauf `d8e78f8d`, beendet 18.12.2026 nach den Prüfungen 2950, 3000, 3500; vom Lerner des Laufs `56b2f8ad` weiter, Aufsteh-Lehrer Pollens `alpha_stand`). Runde 3500 ist eingebaut (`kern/policies/velstand_hd1910.onnx`), seit 27.12.2026 nicht mehr die Voreinstellung (unten): steht, 0,219 m/s bei 0,3, 1,43 rad/s bei 0,8, 0 von 32 Stürzen, aus allen Lagen auf, 64 von 64; unter dem Regler des Daemons 40 Würfe 40 von 40, läuft 0,217–0,219 m/s (`kern/docs/walker.md`, „velstand für die HD-1910“). Der Lauf `56b2f8ad` davor hatte den HD-1910-Aufsteher als Lehrer, der aufsteht, solange er die Gelenke sieht, aber nicht so, wie velstand ihn die Ente zeigt (ab 75° ohne Gelenke): aus der Rückenlage 10 von 28 (`kern_lehrer --eval … --task velstand --als-lehrer`); ein eigener Aufsteher wird Lehrer erst, wenn er auch so besteht (`als-lehrer.txt`). |
 
+**Gewicht und Schwerpunkt im Editor** (28.12.2026; Chris: „individuell die Gewichte anpassen … Center of Mass visuell
+… simpel“): Details › Weight and centre of mass hat Regler für Gewicht, Kopf und dessen Schwerpunkt der ausgewählten Ente.
+Die Werte gehen über `set_duck_build` auf die Körper, nach demselben Gesetz wie im Training (`kern/docs/walker.md`). Der
+Viewport zeigt den Schwerpunkt mit Lot. Als Nächstes in diesem Strang:
+- das Netz der Ente wählen; voreingestellt ist das bestandene, das auch auf der echten Ente läuft
+- „Mit dieser Ente trainieren“ startet einen frischen Lauf auf mag
+
 **Eine Ente, überall** (27.12.2026; Chris: „Ich will konsistentes Verhalten sowohl für die echte Ente als auch die simulierte,
 auch in den Beispiellevels und überall“): Die Ente des Beispiel-Levels, die aus dem Content Drawer und die unter `kern_robotd`
 sind die gebaute (`game::kBuiltDuck`, `hd1910-heavy`: 0,782 kg, Kopf 380 g wie `kern/servos/hd1910-chris.json`), auf denselben
