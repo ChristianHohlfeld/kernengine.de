@@ -447,7 +447,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     assert.match(id,/^[a-f0-9-]{36}$/);
     assert.deepEqual(job,{build:"b".repeat(40),task:"velocity",iterations:50000,envs:73,seed:7,servo:"hd1910",robotMass:0.82,endAfterPasses:3,goOnFrom:[jobs.jobs[0].id]});
     assert.equal(run.task,"velocity");assert.equal(run.name,"velocity");assert.equal(run.label,"velocity");assert.equal(run.move,null);
-    assert.deepEqual(run.robot,{servo:"hd1910",mass:0.82,toes:null,head:null,passes:3,asked:true});
+    assert.deepEqual(run.robot,{servo:"hd1910",mass:0.82,toes:null,head:null,headForward:null,headUp:null,passes:3,asked:true});
   }
   // The network the duck runs on, for the duck as it was weighed: whole and at the toes. Its checks count once the recipe's curricula are through.
   {
@@ -543,7 +543,7 @@ console.log("Checkpoint archive integrity and section framing passed");
     let shown=null;
     found.remotePractice=async run=>{shown={task:run.task,robot:run.robot,total:run.total};found.end(run);};
     await found.reconnectRemote({automatic:true});
-    assert.deepEqual(shown,{task:"standup",robot:{servo:"hd1910",mass:0.82,toes:null,head:null,passes:3},total:15000});
+    assert.deepEqual(shown,{task:"standup",robot:{servo:"hd1910",mass:0.82,toes:null,head:null,headForward:null,headUp:null,passes:3},total:15000});
     // (its check on the tile: from how many of its five starts the duck is up)
     const tile={};
     found.host={querySelector:sel=>sel==='[data-stat="up"] b'?tile:{}};
