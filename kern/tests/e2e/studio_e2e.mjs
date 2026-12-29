@@ -1807,13 +1807,14 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     await page.locator("#trRemoteUrl").blur();
     check(await until(async () => await page.inputValue("#trServo") === "hd1910-chris" && await page.inputValue("#trWhat") === "velocity"),
           "a duck's weights: the Lehrer trains walking (gait alpha) for mag's profile of the built duck");
-    check(await page.inputValue("#trMass") === "0.782" && await page.inputValue("#trHead") === "0.42" && await page.inputValue("#trHeadFwd") === "-5.9" &&
+    const headForwardMm = -5.9;  // The field is in mm. Converting it to m gives the adjacent double to the literal -0.0059.
+    check(await page.inputValue("#trMass") === "0.782" && await page.inputValue("#trHead") === "0.42" && await page.inputValue("#trHeadFwd") === String(headForwardMm) &&
           await page.inputValue("#trHeadUp") === "0" && !(await page.isChecked("#trGoOn")),
           "a duck's weights: weight, head and where it sits come from the duck; fresh, not from an earlier training");
     await page.click("#trStart");
     check(await until(() => !!mag.posted), "a duck's weights: Start posts the training" + (mag.refused.length ? " (refused: " + mag.refused.join(" | ") + ")" : ""));
     const job = mag.posted || {};
-    check(job.task === "velocity" && job.servo === "hd1910-chris" && job.robotMass === 0.782 && job.robotHead === 0.42 && job.robotHeadForward === -0.0059 &&
+    check(job.task === "velocity" && job.servo === "hd1910-chris" && job.robotMass === 0.782 && job.robotHead === 0.42 && job.robotHeadForward === headForwardMm / 1000 &&
           job.robotHeadUp === 0 && job.goOnFrom === undefined && job.envs === 73 && job.iterations === 50000, "a duck's weights: the job is for the duck as it is set: " + JSON.stringify({...job, id: undefined, build: undefined}));
     check(errors.length === 0, "a duck's weights: no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
     await ctx.close();

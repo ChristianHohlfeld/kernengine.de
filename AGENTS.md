@@ -25,6 +25,10 @@ vor dem Merge läuft er nur, wenn ein PR anfasst, woraus die Klassen entstehen (
 Nur Artefakte des auslösenden Builds übernehmen. Rote Nachläufe beheben, vor der Veröffentlichung
 müssen die zugehörigen Prüfungen grün sein.
 
+Im Studio-Test der eingestellten Ente (`kern/tests/e2e/studio_e2e.mjs`) ist der Sollwert des
+Kopfversatzes −5,9 mm. Für den Auftrag in Metern prüft der Test exakt `-5.9 / 1000`.
+Das JavaScript-Literal `-0.0059` liegt einen darstellbaren Wert daneben (Nachlauf von #258).
+
 ## Das Ziel (Ente)
 
 Chris' echte Micro Duck (Pollen Robotics' Entwurf, nachgebaut mit Feetech-HD-1910-Servos, 0,82 kg)
