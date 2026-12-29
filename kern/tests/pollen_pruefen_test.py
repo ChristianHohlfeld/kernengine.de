@@ -18,7 +18,8 @@ spec = importlib.util.spec_from_file_location("pollen_pruefen", TOOL)
 tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
 
-WALK = {"task": "velocity", "servo": "hd1910-chris", "iterations": 50000, "envsTotal": 4096, "seed": 1, "goOnFrom": False}
+WALK = {"task": "velocity", "servo": "hd1910-chris", "iterations": 50000, "envsTotal": 4096, "seed": 1, "goOnFrom": False,
+        "endAfterPasses": 3, "endNotBefore": 2000}
 with open(os.path.join(ROOT, "kern", "servos", "hd1910-chris.json"), encoding="utf-8") as f:
     DUCK = json.load(f)
 
@@ -54,6 +55,34 @@ class Departures(unittest.TestCase):
         self.assertEqual(len(self.failures({"startFrom": "alpha_stand", "abweichung": {"initStd": "Chris"}})), 2)   # (another thing was agreed to)
         self.assertEqual(len(self.failures({"startFrom": "alpha_stand", "abweichung": {"startFrom": " "}})), 1)
         self.assertEqual(len(self.failures({"abweichung": "yes"})), 1)
+
+    def test_walking_requires_the_actual_profile_and_the_acceptance_window(self):
+        for key in ("servo", "endAfterPasses", "endNotBefore"):
+            with self.subTest(missing=key):
+                self.assertTrue(tool.judge({k: v for k, v in WALK.items() if k != key}, DUCK)[0])
+        for key, value in (("servo", "xl330"), ("endAfterPasses", 1), ("endNotBefore", 25),
+                           ("endAfterPasses", 3.0), ("endNotBefore", 2000.0)):
+            with self.subTest(key=key, value=value):
+                self.assertTrue(self.failures({key: value}))
+        self.assertTrue(tool.judge(WALK, None)[0])
+        for key, value in (("device", "xl330"), ("name", "other"), ("robotMass", True)):
+            with self.subTest(key=key, value=value):
+                self.assertTrue(self.failures(profile={key: value}))
+
+    def test_walking_guard_for_ci_and_individual_mag_stage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            order = os.path.join(folder, "order.json")
+            for changes, missing in (({}, True), ({"servo": "xl330"}, False),
+                                     ({"endAfterPasses": 1}, False), ({"endNotBefore": 25}, False),
+                                     ({"startFrom": "velocity_hd1910", "abweichung": {"startFrom": "x"}}, False)):
+                with open(order, "w", encoding="utf-8") as f:
+                    json.dump({"stufen": [{**WALK, **changes}]}, f)
+                args = ["--servos", folder] if missing else []
+                for flags in ([], ["--stufe", "0"]):
+                    with self.subTest(changes=changes, flags=flags):
+                        r = subprocess.run([sys.executable, "-I", TOOL, "--auftrag", order, *args, *flags],
+                                           capture_output=True, text=True)
+                        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
     def test_the_order_as_a_program(self):
         with tempfile.TemporaryDirectory() as folder:

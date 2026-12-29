@@ -42,6 +42,11 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
   Artefakte kommen aus dem CI-Workflow `spawncity-konvert.yml`.
 - Das Repository ist öffentlich: nichts über Netzwerk, Nutzer oder Schlüssel.
 
+**Startprüfung des frischen Laufauftrags (29.12.2026).** Für `velocity` prüft `kern/tools/pollen_pruefen.py` in CI
+und vor der Stufe auch Profilname, Gerät und das Ende (drei bestandene Prüfungen in Folge ab Runde 2000).
+Für diesen Lauf ist keine Ausnahme freigegeben. Der Test `kern/tests/pollen_pruefen_test.py` prüft beide Aufrufwege.
+Das ist die Vorprüfung des Auftrags. Die tatsächlich gestartete Anzahl der Umgebungen ist im Trainer zu prüfen.
+
 ## Wie die Ente lernt (Überblick)
 
 - Rezepte in `kern/src/lehrer/`: `velocity` (Laufen), `standup` (Aufstehen), `velstand` (das eine Netz:

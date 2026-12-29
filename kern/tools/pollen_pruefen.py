@@ -15,6 +15,7 @@ departure needs his word. What this holds, before anything starts:
 
 A departure Chris agreed to stands in the stage itself, "abweichung": {"startFrom": "why, and when he said so"}
 - one entry for each thing that departs, none for a thing that does not. It is printed.
+For this fresh walking run no exceptions have been agreed. The order cannot approve itself.
 
 What the recipe itself is - its rewards, commands, curricula, collisions, PPO's settings - the workflow
 Pollen-Referenz holds against Pollen's files (tools/referenz/rezept_soll.py, kollisionen.py, belohnung_soll.py).
@@ -78,6 +79,15 @@ def departures(stage, profile):
         for key, what in EXTRA.items():
             if key in stage:
                 out[key] = f"{what} ({key} {stage[key]})"
+    if task == "velocity":
+        # These are Kern's acceptance rules for the weighed duck, independent of the reward recipe.
+        if stage.get("servo") != "hd1910-chris":
+            out["servo"] = "the walk is for hd1910-chris"
+        elif not isinstance(profile, dict) or profile.get("name") != "hd1910-chris" or profile.get("device") != "hd1910":
+            out["servo"] = "missing or mismatched hd1910-chris profile"
+        for key, want in (("endAfterPasses", 3), ("endNotBefore", 2000)):
+            if type(stage.get(key)) is not int or stage[key] != want:
+                out[key] = f"walking acceptance requires {key} = {want}"
     if profile is not None:
         name = stage.get("servo")
         for key in NOTHING:
@@ -86,7 +96,7 @@ def departures(stage, profile):
         if name in MEASURED:
             for key, want in MEASURED[name].items():
                 have = profile.get(key, 0)
-                if not isinstance(have, (int, float)) or not math.isclose(have, want, rel_tol=1e-5, abs_tol=1e-7):
+                if type(have) not in (int, float) or not math.isclose(have, want, rel_tol=1e-5, abs_tol=1e-7):
                     out[key] = f"the profile {name} has {key} {have}, measured {want}"
         elif task in ROUNDS:
             out["servo"] = f"the profile {name} is of a robot nobody measured (MEASURED)"
@@ -126,6 +136,9 @@ def main():
                 with open(path, encoding="utf-8") as f:
                     profile = json.load(f)
             failed, agreed = judge(stage, profile)
+            if stage.get("task") == "velocity" and agreed:
+                failed.append("the fresh walking order permits no exceptions")
+                agreed = []
             for text in agreed:
                 print(f"stage {n + 1}: {text}")
             for text in failed:
