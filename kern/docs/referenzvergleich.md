@@ -495,8 +495,8 @@ beiden Simulatoren dasselbe tut.) Das SOLL nennt jetzt je Lauf, in wie vielen Ti
 selbst berührt (`eigenkontakte`), und der Bericht führt es auf.
 
 Was das für einen echten Roboter heißt: Dort stoßen Bein und Rumpf wirklich aneinander. Pollens
-Training erfährt davon nur an Akkuhalter und Unterschenkeln; Kerns Training hat dazu die übrigen
-Druckteile und Gehäuse (`docs/walker.md`, „Selbstkollision“).
+Training erfährt davon nur an Akkuhalter und Unterschenkeln, Kerns ebenso (`docs/walker.md`,
+„Selbstkollision“).
 
 ### Was beim Laufen-Lernen kollidiert
 
@@ -527,9 +527,9 @@ mit Reibung 1 und `condim` 3.
 
 Kern (`kern_lehrer --kollisionen --task velocity`: jede Form der Trainingsente mit Glied, Teil,
 Kollisionskanälen, Reibung, Priorität, und die Gliederpaare, die nie kollidieren) muss erfüllen:
-Den Boden berühren dieselben Teile; jedes Paar aus Pollens Training kollidiert auch in Kern, mit
-derselben Reibung. Was Kern darüber hinaus kollidieren lässt, wird gezählt, nicht bemängelt: 1741 Paare
-von Formen zwischen 90 Gliederpaaren (Kerns eigene Druckteile und Gehäuse). Dieselbe Rechnung prüft, dass
+Den Boden berühren dieselben Teile, und dieselben Paare kollidieren mit derselben Reibung, nicht mehr und
+nicht weniger. (Bis 29.12.2026 wurde, was Kern darüber hinaus kollidieren ließ, nur gezählt: 1741 Paare
+von Formen zwischen 90 Gliederpaaren, Kerns eigene Druckteile und Gehäuse.) Dieselbe Rechnung prüft, dass
 die Szene, die die anderen SOLL-Läufe für „wie im Training“ nehmen (`pollen_soll.py --wie-training`,
 `belohnung_soll.py`: `scene_walk.xml` mit Sohlenpriorität 1), genau das kollidieren lässt, was das mit
 mjlab gebaute Modell kollidieren lässt.
@@ -537,6 +537,17 @@ mjlab gebaute Modell kollidieren lässt.
 Stand vor dem 14.12.2026, mit derselben Rechnung gemessen: Der Akkuhalter fehlte Kern (beide Paare
 mit ihm gingen hindurch), und Unterschenkel gegen Unterschenkel hatte Reibung 0 statt 1 – die Prüfung
 schlägt auf diesem Stand mit genau diesen drei Zeilen fehl.
+
+### Das Laufrezept, Zahl für Zahl
+
+`tools/referenz/rezept_soll.py MICRODUCK_RL MJLAB KERN_LEHRER` hält Pollens Konfiguration gegen das, womit Kern
+trainiert (`kern_lehrer --rezept --task velocity`: die Zahlen, mit denen die Aufgabe selbst rechnet). Pollens Seite wird
+ausgeführt, nicht abgelesen: mjlabs `make_velocity_env_cfg`, dann Pollens `make_microduck_velocity_env_cfg` und
+`MicroduckRlCfg`, jede Klasse von mjlab dabei ein Datensatz ihrer Argumente. Verglichen werden PPO und Netze, die Kommandos,
+jede Stufe jedes Lehrplans, Stöße, Reibung, Massen, Schwerpunkte samt Gliedern, Encoder- und IMU-Fehler, Rauschen, Start, Ende
+und die Gewichte der Belohnungen. Ein Term, den die Prüfung nicht kennt, ist ein Fehler: Eine neuere Fassung des Rezepts geht
+nicht unbemerkt durch. Nicht dabei: was vom Servo kommt (Reibung, Verspätung, Spannung, Rotor; das hält
+`kern/tools/pollen_pruefen.py` am Profil), und die Formeln der Belohnungen (nächster Abschnitt).
 
 ### Die Belohnungen des Laufrezepts in beiden Simulatoren
 

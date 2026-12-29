@@ -21,10 +21,8 @@ which pairs of the robot's own bodies (MuJoCo's filter: the contype / conaffinit
 of one body, never parent and child), and each pair's friction and condim as MuJoCo mixes them
 (mj_contactParam: the higher priority's, else the larger). Kern's duck is held against it:
   * the floor meets the same parts in both (the two soles);
-  * every pair of the robot's own parts that collides in Pollen's training collides in Kern, with the
-    same friction;
-  * what Kern collides beyond that is its own (its printed parts and housings, docs/walker.md): counted
-    and listed, not a failure - there Pollen's training lets the robot pass through itself.
+  * the same pairs of the robot's own parts collide in both, with the same friction - nothing more,
+    nothing less (until 29.12.2026 what Kern collided beyond Pollen's was counted, not a failure).
 And the scene the other SOLL runs take for "as training" (pollen_soll.py --wie-training: scene_walk.xml
 with the soles' priority) must collide exactly what the model built here collides.
 
@@ -33,8 +31,9 @@ The measurement (--gang). Each network walks forward, sideways and on the spot, 
 in Pollen's simulator on the training model (pollen_soll.run; MuJoCo + BAM with Pollen's XL330 - a
 network trained for another servo is not at home there). From the joint angles of every tick, on
 Pollen's all-collisions model (every printed part a mesh): how close the parts come that Pollen's
-training collides (battery holder / lower legs, leg / leg, sole / sole), and how close any two parts
-come that Kern collides - a negative distance is two bodies in one place. Distances are between
+training collides (battery holder / lower legs, leg / leg, sole / sole), and how close any two other
+parts come, which the training lets pass through one another and the robot does not - a negative distance
+is two bodies in one place. Distances are between
 the meshes' convex hulls as MuJoCo collides them (mjModel.mesh_graph), computed here (min_norm, depth):
 MuJoCo 3.10.0's own mj_geomDistance gives a wrong answer for about one pose in thirty of two such
 meshes (exactly 0, or the wrong sign: measured against this on 1500 poses of lower leg and battery
@@ -54,7 +53,7 @@ check as velstand.
 
 The joint space (--raum N). N poses of one leg, drawn evenly from its joints' ranges (hip yaw, roll,
 pitch, knee): in how many the lower leg is inside the battery holder, and in how many of those no
-other pair of Kern's parts overlaps - the poses only the battery holder forbids.
+other pair of parts overlaps - the poses only the battery holder forbids.
 
 Needs mujoco, numpy; for --pollen also onnxruntime and BAM (as pollen_soll.py).
 """
@@ -174,9 +173,10 @@ def part(model, g):
 
 def collisions(model, floor):
     """What a compiled model can collide: its colliding geoms, those the floor meets, and the pairs of
-    the robot's own, each with MuJoCo's mix of the two geoms (mj_contactParam)."""
-    floor_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, floor)
-    assert floor_id >= 0, floor
+    the robot's own, each with MuJoCo's mix of the two geoms (mj_contactParam). floor: its geom's name;
+    None for a model of the robot alone."""
+    floor_id = -1 if floor is None else mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, floor)
+    assert floor is None or floor_id >= 0, floor
     geoms = [g for g in range(model.ngeom) if model.geom_contype[g] or model.geom_conaffinity[g]]
 
     # <contact><exclude>: MuJoCo stores each as body1 << 16 | body2 (mj_collision's filter skips the pair)
@@ -214,7 +214,7 @@ def collisions(model, floor):
         out["geome"].append({"glied": body, "teil": name, "contype": int(model.geom_contype[g]), "conaffinity": int(model.geom_conaffinity[g]),
                              "condim": int(model.geom_condim[g]), "priority": int(model.geom_priority[g]), "friction": float(model.geom_friction[g][0]),
                              "margin": float(model.geom_margin[g])})
-        if can(g, floor_id):
+        if floor is not None and can(g, floor_id):
             f, c = mix(g, floor_id)
             out["boden"].append({"glied": body, "teil": name, "reibung": f, "condim": c})
     for g1, g2 in itertools.combinations([g for g in geoms if g != floor_id], 2):
@@ -265,7 +265,7 @@ def key(pair):
 
 
 def compare(pollen, kern):
-    """The failures (a list of sentences) and what Kern collides beyond Pollen's training."""
+    """The failures (a list of sentences) and what Kern collides beyond Pollen's training (a failure too)."""
     failed = []
     p_floor = sorted((x["glied"], x["teil"]) for x in pollen["boden"])
     k_floor = sorted((x["glied"], x["teil"]) for x in kern["boden"])
@@ -288,6 +288,9 @@ def compare(pollen, kern):
         elif any(abs(m["reibung"] - pair["reibung"]) > 1e-6 for m in mine):
             failed.append(f"{name}: friction {pair['reibung']} in Pollen's training, {sorted({m['reibung'] for m in mine})} in Kern's")
     more = [pair for pair in kern["eigene"] if key(pair) not in p_keys]
+    if more:
+        names = sorted("%s/%s x %s/%s" % (*pair["a"], *pair["b"]) for pair in more)
+        failed.append(f"{len(more)} pairs collide in Kern's training and pass through in Pollen's: {names[:6]}")
     return failed, more
 
 
@@ -482,12 +485,12 @@ class Parts:
         return best
 
 
-def joint_space(parts, names, holder_pairs, kern_pairs, n, seed=7):
+def joint_space(parts, names, holder_pairs, other_pairs, n, seed=7):
     """n poses of the left leg (hip yaw, roll, pitch and knee uniform in their ranges, the rest home).
-    Of the poses in which none of `kern_pairs` overlaps - those a leg can take in a world that has
+    Of the poses in which none of `other_pairs` overlaps - those a leg can take in a world that has
     these pairs alone: how many, in how many of them the lower leg is inside the battery holder and
     how deep, and how near the holder it comes at all. And of all poses: in how many it is inside the
-    holder, and which of `kern_pairs` overlaps most there."""
+    holder, and which of `other_pairs` overlaps most there."""
     leg = ["left_hip_yaw", "left_hip_roll", "left_hip_pitch", "left_knee"]
     rs = np.random.RandomState(seed)
     out = {"posen": n, "frei": 0, "im_halter": 0, "frei_im_halter": 0, "tiefen": [], "frei_naechster": NEAR, "davor": {}}
@@ -498,7 +501,7 @@ def joint_space(parts, names, holder_pairs, kern_pairs, n, seed=7):
             q[names.index(j)] = rs.uniform(lo, hi) - parts.home[names.index(j)]
         parts.pose(q)
         d = parts.closest(holder_pairs)[0]
-        k, a, b = parts.closest(kern_pairs)
+        k, a, b = parts.closest(other_pairs)
         out["im_halter"] += d < 0
         if k >= 0:
             out["frei"] += 1
@@ -630,8 +633,7 @@ def main():
     links = sorted({" × ".join(sorted((p["a"][0], p["b"][0]))) for p in more})
     say()
     say(f"Kern lässt den Boden berühren: " + ", ".join(f"{x['glied']}/{x['teil']}" for x in kern["boden"]) + f". Kern hat {len(kern['geome'])} Formen an der Ente; "
-        f"darüber hinaus kollidieren in Kern {len(more)} Paare von Formen zwischen {len(links)} Gliederpaaren, die Pollens Lauftraining durcheinander gehen lässt "
-        "(Kerns eigene: gedruckte Teile und Gehäuse).")
+        f"darüber hinaus kollidieren in Kern {len(more)} Paare von Formen zwischen {len(links)} Gliederpaaren, die Pollens Lauftraining durcheinander gehen lässt.")
     say()
     parts = None
     if "--gang" in options or "--raum" in options:
@@ -644,16 +646,20 @@ def main():
             home.append(match[0])
         parts = Parts(repo, names, home)
         holder = [p for p in pollen["eigene"] if "power_support" in (p["a"][1], p["b"][1])]
-        groups = {"pollen": parts.geoms(pollen["eigene"]), "halter": parts.geoms(holder), "kern": parts.geoms(more)}
+        # what the training lets pass through one another and the robot does not: every other pair of the
+        # all-collisions model
+        trained = {key(p) for p in pollen["eigene"]}
+        others = {key(p): p for p in collisions(parts.model, None)["eigene"] if key(p) not in trained}
+        groups = {"pollen": parts.geoms(pollen["eigene"]), "halter": parts.geoms(holder), "durch": parts.geoms(others.values())}
     if "--raum" in options:
         n = int(options["--raum"])
         left = parts.geoms([p for p in holder if "leg" in (p["a"][0], p["b"][0])])
-        r = joint_space(parts, names, left, groups["kern"], n)
+        r = joint_space(parts, names, left, groups["durch"], n)
         say("### Gelenkraum: hält nur der Akkuhalter das Bein auf?")
         say()
         say(f"{n} Posen des linken Beins (Hüfte Gier, Rollen, Nicken und Knie gleichverteilt in ihren Bereichen, alles andere Home). In {r['im_halter']} "
             f"({100 * r['im_halter'] / n:.1f} %) steckt der Unterschenkel im Akkuhalter. In {r['frei']} ({100 * r['frei'] / n:.1f} %) überlappt keines der Paare, "
-            f"die Kern über Pollens hinaus kollidieren lässt - die Posen, die ein Bein ohne den Akkuhalter einnehmen kann. In {r['frei_im_halter']} davon steckt der "
+            f"die das Training durchlässt - die Posen, die ein Bein am echten Roboter ohne den Akkuhalter einnehmen kann. In {r['frei_im_halter']} davon steckt der "
             "Unterschenkel im Akkuhalter" + (f" (im Mittel {1000 * float(np.median(r['tiefen'])):.1f} mm, höchstens {1000 * max(r['tiefen']):.1f} mm tief)" if r["tiefen"] else "")
             + f"; am nächsten kommt er ihm dort auf {mm(r['frei_naechster'])} mm.")
         if r["davor"]:
@@ -665,7 +671,7 @@ def main():
         ip = soll.load_infer_policy(repo) if "--pollen" in options else None
         say(f"### Gangarten: Abstände eigener Teile (je Kommando {seconds:g} s; mm, negativ = zwei Teile am selben Ort)")
         say()
-        say("| Netz | Simulator | Kommando | Ticks mit Eigenkontakt | Akkuhalter ↔ Unterschenkel | engstes Paar aus Pollens Training | engstes Paar nur in Kern | Ticks überlappt (Pollens / Kerns Paare) |")
+        say("| Netz | Simulator | Kommando | Ticks mit Eigenkontakt | Akkuhalter ↔ Unterschenkel | engstes Paar aus Pollens Training | engstes Paar, das das Training durchlässt | Ticks überlappt (kollidierende / durchgelassene Paare) |")
         say("|---|---|---|---|---|---|---|---|")
         for entry in options["--gang"].split(","):
             onnx, profile, mass = (entry.split(":") + ["", ""])[:3]
@@ -680,7 +686,7 @@ def main():
                 for where, js, contact in runs:
                     r = measure(parts, js, groups)
                     say(f"| {os.path.basename(onnx)} | {where} | {label} | {contact} | {mm(r['halter']['min'])} | {mm(r['pollen']['min'])} ({r['pollen']['wo']}) | "
-                        f"{mm(r['kern']['min'])} ({r['kern']['wo']}) | {r['pollen']['ticks_ueberlappt']} / {r['kern']['ticks_ueberlappt']} von {len(js)} |")
+                        f"{mm(r['durch']['min'])} ({r['durch']['wo']}) | {r['pollen']['ticks_ueberlappt']} / {r['durch']['ticks_ueberlappt']} von {len(js)} |")
         say()
         say(f"(Abstände zwischen den konvexen Hüllen der Meshes aus `{ALL_PARTS_XML}`, aus den Gelenkwinkeln jedes Ticks; „über {1000 * NEAR:.0f}“: weiter auseinander.)")
         say()
@@ -689,7 +695,7 @@ def main():
         for f in failed:
             say("- " + f)
     else:
-        say("Kern lässt beim Laufen-Lernen alles kollidieren, was Pollens Training kollidieren lässt, mit derselben Reibung, und den Boden nur die Sohlen berühren.")
+        say("Kern lässt beim Laufen-Lernen genau das kollidieren, was Pollens Training kollidieren lässt, mit derselben Reibung, und den Boden nur die Sohlen berühren.")
     if "--bericht" in options:
         with open(options["--bericht"], "w") as f:
             f.write("\n".join(lines) + "\n")

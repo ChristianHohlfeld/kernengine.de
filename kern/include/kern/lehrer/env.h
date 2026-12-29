@@ -11,6 +11,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kern/core/base.h"
@@ -107,6 +108,9 @@ class Task {
   };
   Noise noise;
   bool randomize = true;  // off: the clean robot (evaluation)
+  /// What the recipe draws and weighs as its curricula stand now, by name: the very numbers the task
+  /// reckons with (kern_lehrer --rezept, held against Pollen's configuration by tools/referenz/rezept_soll.py).
+  virtual std::vector<std::pair<std::string, f32>> settings() const { return {}; }
   virtual Start reset(Rng& rng) = 0;
   /// Build scenario geometry independently in every episode (native, browser and Studio physics).
   /// This is called on a fresh copy of the base Level, before GameWorld::start().

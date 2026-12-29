@@ -33,9 +33,8 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 
 - Box3D wird nur über `kern/third_party/box3d/kern-armature.patch` geändert.
 - **Ein laufendes Training auf mag wird nicht angefasst** (Chris, 27.12.2026: „Is inakzeptabel so“, zwei Läufe gingen an einem
-  Morgen verloren). Bis der Lauf `3b8c5827` (Laufen, `hd1910-chris`) zu Ende ist: `kern/servos/hd1910-chris.json` und seine
-  Stufe in `mag-auftrag.json` nicht ändern – der Updater, der heute auf mag steht, würde ihn sonst ersetzen. Danach wartet jedes
-  Release von selbst, bis ein Lauf fertig ist (`kern/docs/lehrer-mag.md`, „Während der Auftrag trainiert“).
+  Morgen verloren). Bis das Laufen für `hd1910-chris` zu Ende ist: `kern/servos/hd1910-chris.json` und seine
+  Stufe in `mag-auftrag.json` nicht ändern. Jedes Release wartet von selbst, bis ein Lauf fertig ist (`kern/docs/lehrer-mag.md`, „Während der Auftrag trainiert“).
 - Kein Force-Push, nie direkt auf `main`. Gemergt wird nur bei grüner CI (Workflows CI und
   Pollen-Referenz). SpawnCity läuft nachgelagert auf `main` (Chris, 25.12.2026) und vor dem Merge nur bei Änderungen am
   Spiel selbst; ist es auf `main` rot, wird das Spiel nicht veröffentlicht und der Fehler dort behoben.
@@ -70,7 +69,7 @@ Trainiert wird genau nach Pollens Rezepten (`pollen-robotics/microduck_rl`, mjla
 | Laufen, HD-1910 | **bestanden** (Lauf `ede63ecc`). Runde 19 500 ist in `kern_robotd` eingebaut (`kern/policies/velocity_hd1910.onnx`): 0,24 m/s bei 0,3, 0,79 rad/s bei 0,8, 0 von 32 Stürzen. |
 | Aufstehen, HD-1910 | **bestanden** (Lauf `c921d396`, beendet 17.12.2026 nach 3 bestandenen Prüfungen in Folge ab Runde 4000; jede Prüfung von Runde 25 bis 5000 bestanden). Runde 5000 (`kern/policies/standup_hd1910.onnx`) ist das Netz des Roboters `hd1910` (Kopf des Modells): oben aus dem Bauch nach 0,3 s, Rücken 0,5 s, Sitz 0,2 s, Seite 0,4 s, 64 von 64 gestreuten Episoden; 40 Würfe unter dem Regler des Daemons 40 von 40. Der Lauf begann als Pollens `alpha_stand` (`startFrom`); von null (Lauf `d19e217c`) fand das Rezept den Weg aus dem Liegen nicht – gemessen: die Streuung fiel bis Runde 300 auf 0,11, bevor die Starts aus dem Liegen kommen (`kern/docs/lehrer.md`, „Aufstehen: von null und vom Vorbild“). Die Stufe steht unverändert im Dauerauftrag (beendet; sie zu ändern würde sie neu starten). |
 | Aufstehen, geratener Kopf 380 g | nicht mehr eingebaut (29.12.2026); **bestanden** (Lauf `2e3a6e38`, beendet 28.12.2026 nach den Prüfungen 4000, 4500, 5000: je 64 von 64). Runde 5000 ist `kern/policies/standup_hd1910_heavy.onnx`: kein Schlag des Kopfes in 64 Episoden, der ganze Regler des Daemons mit 295, 360 und 400 g und bis 2 Takte Verspätung 96 von 96 (Runde 500: 95). Als Aufsteh-Lehrer von velstand besteht es nicht (46 von 64). |
-| Laufen, `hd1910-chris` | mag trainiert nichts, bis Chris den Plan freigibt (29.12.2026). Auf der gewogenen Ente besteht der eingebaute Läufer `velocity_hd1910`: 0,21 m/s bei 0,3, 0,81 rad/s bei 0,8, 2 von 96 Stürzen; der Aufsteher `standup_hd1910` 64 von 64. `velstand_hd1910` besteht dort nicht (0,14 m/s, verlangt 0,15). |
+| Laufen, `hd1910-chris` | im Dauerauftrag seit 29.12.2026: Pollens Rezept von null, höchstens 50 000 Runden, Ende nach 3 bestandenen Prüfungen in Folge ab Runde 2000 (Pollens ausgeliefertes Laufnetz ist Runde 3750). Auf der gewogenen Ente besteht der eingebaute Läufer `velocity_hd1910`: 0,21 m/s bei 0,3, 0,81 rad/s bei 0,8, 2 von 96 Stürzen; der Aufsteher `standup_hd1910` 64 von 64. `velstand_hd1910` besteht dort nicht (0,14 m/s, verlangt 0,15). |
 | velstand, HD-1910 | **bestanden** (Lauf `d8e78f8d`, beendet 18.12.2026 nach den Prüfungen 2950, 3000, 3500; vom Lerner des Laufs `56b2f8ad` weiter, Aufsteh-Lehrer Pollens `alpha_stand`). Runde 3500 ist eingebaut (`kern/policies/velstand_hd1910.onnx`), seit 27.12.2026 nicht mehr die Voreinstellung (unten): steht, 0,219 m/s bei 0,3, 1,43 rad/s bei 0,8, 0 von 32 Stürzen, aus allen Lagen auf, 64 von 64; unter dem Regler des Daemons 40 Würfe 40 von 40, läuft 0,217–0,219 m/s (`kern/docs/walker.md`, „velstand für die HD-1910“). Der Lauf `56b2f8ad` davor hatte den HD-1910-Aufsteher als Lehrer, der aufsteht, solange er die Gelenke sieht, aber nicht so, wie velstand ihn die Ente zeigt (ab 75° ohne Gelenke): aus der Rückenlage 10 von 28 (`kern_lehrer --eval … --task velstand --als-lehrer`); ein eigener Aufsteher wird Lehrer erst, wenn er auch so besteht (`als-lehrer.txt`). |
 
 **Gewicht und Schwerpunkt im Editor** (28.12.2026; Chris: „individuell die Gewichte anpassen … Center of Mass visuell
@@ -88,11 +87,23 @@ niemand gemessen, und auch der bestandene Läufer fiel darauf in 25 von 32 Episo
 steht, gilt für diese geratene Ente. **Regel: In `built_duck_profile` und `hd1910-chris.json` kommt nur, was gewogen, gemessen
 oder aus dem CAD ist**; der Test `the_built_duck_weighs_what_the_scale_said` hält die Wägung fest.
 
-**Kein Training ohne Freigabe** (Chris, 29.12.2026): Bevor auf mag ein Training startet, bekommt Chris den Plan (welche Trainings,
-welche Werte, wie lange, was von Pollen abweicht) und gibt ihn frei. Keine Vergleichsläufe. Es gibt drei Trainings nach Pollens
-Rezepten: Laufen, Aufstehen, velstand. Jede Abweichung von Pollen braucht Chris' Freigabe. Der Lauf `7d6f4237` (geratene
-Ente) wird ersatzlos beendet. Offen vor dem nächsten Start: harte Prüfungen in CI und vor jedem Start auf mag, dass das
-Training Pollens Rezept entspricht, und die letzte Prüfung eines Laufs, die beim Wechsel zum nächsten bisher ausfällt.
+**Nur Pollens Training, mit den gewogenen Werten** (Chris, 29.12.2026, für den Lauf unten freigegeben): keine Vergleichsläufe,
+keine Varianten. Es gibt drei Trainings nach Pollens Rezepten: Laufen, Aufstehen, velstand. Jede Abweichung braucht Chris'
+Freigabe und steht dann als `"abweichung"` mit Grund in der Stufe. Drei Prüfungen halten das:
+
+- `kern/tools/pollen_pruefen.py`, in der CI und auf mag vor jedem Start: Auftrag und Profil (von null, Pollens Rundenzahl,
+  4096 Enten, die gewogenen Massen, keine Streuung, Verspätung oder Filter über Pollen hinaus). Sonst startet mag nichts.
+- `tools/referenz/rezept_soll.py` (Workflow Pollen-Referenz): Befehle, Lehrpläne, Streuungen, Rauschen, Gewichte der
+  Belohnungen und PPO, Zahl für Zahl gegen Pollens eigene Konfiguration (deren Dateien laufen dafür).
+- `tools/referenz/kollisionen.py`: Im Lauftraining kollidiert genau, was bei Pollen kollidiert. Bis 29.12.2026 hatte Kern 63
+  Hüllen mehr. Der Schwerpunkt jedes Kopfteils wird einzeln gestreut wie bei Pollen, vorher nur der des Kopfstücks.
+
+Was trotzdem anders bleibt, mit Grund: die HD-1910 statt der XL330, mit Befehlsverspätung 0–30 ms (Pollen 15–30) und
+Getriebereibung ×0,9–1,3 (Pollen ×0,9–1,1) aus ihrem veröffentlichten Training (`xgoduck_rl`); der Normierer lernt einmal je Runde statt
+nach jedem Schritt; Reibung der Sohlen und Rumpfmasse werden je Episode statt je Ente gezogen; 4088 statt 4096 Enten (56
+Prozesse); der Kritiker sieht die Gelenkgeschwindigkeiten einen Takt alt wie der Akteur (bei Pollen frisch).
+Die Läufe A bis D (`3d6b8f77`, `fb25cae1`, `0c4defd7`, `7d6f4237`) lernten auf der geratenen Ente und sind wertlos; D ist am
+29.12.2026 gestoppt.
 
 **Eine Ente, überall** (27.12.2026; Chris: „Ich will konsistentes Verhalten sowohl für die echte Ente als auch die simulierte,
 auch in den Beispiellevels und überall“): Die Ente des Beispiel-Levels, die aus dem Content Drawer und die unter `kern_robotd`
@@ -326,7 +337,7 @@ hatte sie noch an). Offen: sie auf der gebauten Ente trainieren (`spielen.cpp`),
    Der Dauerauftrag ersetzte `3b8c5827` zuerst durch Vergleiche zu 500 Runden ab `velocity_hd1910`. A (Lehrpläne von
    vorn, ein Fünftel sauber, Lauf `3d6b8f77`) endete bei Runde 500 ohne Prüfung: Im Stand drehte die Ente 0,61 rad/s,
    vorwärts lief sie 0,01 m/s. Solche Läufe enden mitten in den Lehrplänen und haben kein Ende, das sich prüfen lässt.
-   Das verstößt gegen die Arbeitsweise oben. Seit dem 29.12.2026 ist der Auftrag leer (oben, „Kein Training ohne Freigabe“). Bis dahin fährt alpha `velocity_hd1910.onnx`. Chris: „zu viel Schwung direkt
+   Das verstößt gegen die Arbeitsweise oben. Was seit dem 29.12.2026 gilt, steht oben („Nur Pollens Training, mit den gewogenen Werten“). Bis das neue Netz bestanden hat, fährt alpha `velocity_hd1910.onnx`. Chris: „zu viel Schwung direkt
    nach hinten – jedes Mal“ – die Simulation zeigt es: Kopf wieder am Boden, nachdem sie stand, bei velstand in 16 von 64, beim
    Aufsteher in 6 von 64 (`--eval` zählt es, `StandupTrial::struck`; es gehört nicht zum Urteil). Chris dazu: nie
    stehen geblieben. Mit dem ganzen Regler des Daemons gerechnet (27.12.2026, `kern/docs/eigene-ente.md`): velstand trägt den

@@ -231,10 +231,22 @@ jobs:
           status=${PIPESTATUS[0]}
           { echo '```'; cat referenz/belohnung.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      # The walking recipe number for number: Pollen's configuration as mjlab's and Pollen's own files make it
+      # (run, not read) beside what Kern's trainer says it trains with (kern_lehrer --rezept) - the learner's
+      # settings, the commands, every stage of the curricula, what is varied and how the sensors read.
+      - name: Walking recipe - Kern's numbers are Pollen's
+        if: always()
+        run: |
+          set +e
+          python3 -I tools/referenz/rezept_soll.py _microduck_rl _mjlab "$RUNNER_TEMP/lehrer/kern_lehrer" --bericht referenz/rezept.md > referenz/rezept.txt 2>&1
+          status=$?
+          { cat referenz/rezept.md 2>/dev/null || cat referenz/rezept.txt; } >> "$GITHUB_STEP_SUMMARY"
+          tail -20 referenz/rezept.txt
+          exit $status
       # What collides while the duck learns to walk: Pollen's training model as mjlab builds it (Pollen's
       # microduck_constants.py and mjlab's CollisionCfg.edit_spec run as they are) beside Kern's training
-      # duck (kern_lehrer --kollisionen): the floor meets the same parts, every pair Pollen collides Kern
-      # collides with the same friction (docs/referenzvergleich.md, "Was beim Laufen-Lernen kollidiert").
+      # duck (kern_lehrer --kollisionen): the floor meets the same parts, the same pairs of its own parts collide
+      # with the same friction (docs/referenzvergleich.md, "Was beim Laufen-Lernen kollidiert").
       - name: Collisions while learning to walk - Kern as Pollen's training model
         if: always()
         run: |

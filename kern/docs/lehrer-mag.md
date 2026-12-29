@@ -308,6 +308,11 @@ Pollens Rezept (`max_iterations`), nicht der Punkt, an dem Pollen aufhört: Ihr 
 ist Runde 3750 desselben Rezepts (`microduck_rl/docs/velstand_policy.md`). Der Lerner des Laufs bleibt
 auf mag in seinem Job; ein späterer Auftrag derselben Aufgabe und Servos geht von ihm weiter.
 
+**Vor dem Start** prüft mag die Stufe mit `kern/tools/pollen_pruefen.py` (die CI prüft den ganzen Auftrag ebenso): Ein Training
+nach Pollens Rezept beginnt von null, mit Pollens Rundenzahl und 4096 Enten, auf dem Roboter, wie er gemessen ist – ohne
+zusätzliche Streuung, Verspätung oder Filter. Weicht etwas ab, startet es nicht, und `build-hip/update.log` nennt, was. Eine
+Abweichung, der Chris zugestimmt hat, steht in der Stufe: `"abweichung": {"startFrom": "warum, und wann er zugestimmt hat"}`.
+
 Für jeden Auftrag gilt: Er nennt, welche Prüfung ihn beendet; die Rundenzahl ist nur seine Obergrenze, und der
 Endpunkt kommt aus dem, was die Quelle ausliefert, nicht aus der Obergrenze ihrer Konfiguration.
 

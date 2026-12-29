@@ -1,8 +1,10 @@
 // The velocity recipe's task (velocity.cpp), for the tasks that build on it (velstand.cpp: Pollen's
 // velstand recipe is make_microduck_velocity_env_cfg with more on top). Internal to the Lehrer.
 #pragma once
+#include <array>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "kern/core/dmath.h"
 #include "kern/game/walker.h"
@@ -22,6 +24,13 @@ constexpr f32 kStdWalking[5] = {0.3f, 0.05f, 0.4f, 0.4f, 0.25f};
 // variable_posture_body_relaxed's std_body (microduck_velstand_env_cfg.py BODY_POSE_STD): standing with a
 // body command active.
 constexpr f32 kStdBody[5] = {0.1f, 0.25f, 0.4f, 0.4f, 0.3f};
+
+// What the recipe draws from (settings() says these): the twist's ranges (m/s, m/s, rad/s) and how long it
+// holds (s), the share that goes straight ahead, how long a head or body pose holds, the body pose's ranges
+// (m, rad), the soles' friction, the start's yaw (rad) and height (m), the tilt that ends an episode.
+constexpr f32 kTwist[3] = {0.4f, 0.3f, 1.0f}, kTwistHold[2] = {3, 8}, kForward = 0.2f, kPoseHold[2] = {2, 5};
+constexpr f32 kBody[6] = {0.005f, 0.005f, 0.005f, 0.05f, 0.05f, 0.05f};
+constexpr f32 kSoleFriction[2] = {0.7f, 1.3f}, kStartYaw = 3.14f, kStartHeight[2] = {0.12f, 0.13f}, kFallen = 70;
 
 inline f32 square(f32 x) { return x * x; }
 
@@ -123,9 +132,9 @@ class VelocityTask : public Task {
       s.dz = 0.125f - game::micro_duck_standing_height();
     } else {
       // reset_base: yaw uniform in (-3.14, 3.14) rad, the trunk's origin at z in (0.12, 0.13) m, level.
-      s.yaw = rng.uniform(-3.14f, 3.14f) * (180.0f / 3.14159265f);
-      s.dz = rng.uniform(0.12f, 0.13f) - game::micro_duck_standing_height();
-      if (randomize) s.foot_friction = rng.uniform(0.7f, 1.3f);  // foot_friction: (0.7, 1.3) on the soles
+      s.yaw = rng.uniform(-kStartYaw, kStartYaw) * (180.0f / 3.14159265f);
+      s.dz = rng.uniform(kStartHeight[0], kStartHeight[1]) - game::micro_duck_standing_height();
+      if (randomize) s.foot_friction = rng.uniform(kSoleFriction[0], kSoleFriction[1]);
     }
     for (i32 f = 0; f < 2; ++f) air_[f] = contact_[f] = 0, peak_[f] = 0;
     std::memset(ema_, 0, sizeof ema_);
@@ -187,11 +196,31 @@ class VelocityTask : public Task {
     begin_terms();
     walk_terms(t, WalkGates{});
     // fell_over: tilted beyond 70 degrees (acos(-g_z) > 70 deg) ends the episode (no reward of its own).
-    terminal = t.probe.gravity.z > -kern::dm::cos(70.0f * 0.0174532925f);
+    terminal = t.probe.gravity.z > -kern::dm::cos(kFallen * 0.0174532925f);
     return sum_;
   }
 
+  std::vector<std::pair<std::string, f32>> settings() const override {
+    std::vector<std::pair<std::string, f32>> out{
+        {"twist_x", kTwist[0]}, {"twist_y", kTwist[1]}, {"twist_yaw", kTwist[2]}, {"twist_hold_min", kTwistHold[0]}, {"twist_hold_max", kTwistHold[1]},
+        {"standing", rel_standing_}, {"forward", kForward}, {"turn_in_place", turn_in_place_}, {"turn_in_place_min", turn_min_frac_},
+        {"head_hold_min", kPoseHold[0]}, {"head_hold_max", kPoseHold[1]}, {"body_hold_min", kPoseHold[0]}, {"body_hold_max", kPoseHold[1]},
+        {"sole_friction_min", kSoleFriction[0]}, {"sole_friction_max", kSoleFriction[1]}, {"start_yaw", kStartYaw},
+        {"start_height_min", kStartHeight[0]}, {"start_height_max", kStartHeight[1]}, {"fallen_deg", kFallen}};
+    for (i32 i = 0; i < 4; ++i) out.push_back({"head_" + std::to_string(i), head_range_[i]});
+    for (i32 i = 0; i < 6; ++i) out.push_back({"body_" + std::to_string(i), kBody[i]});
+    for (const auto& [name, weight] : weights()) out.push_back({std::string("reward ") + name, weight});
+    return out;
+  }
+
  protected:
+  // The terms' weights as the curricula leave them: what walk_terms() multiplies with.
+  std::array<std::pair<const char*, f32>, 15> weights() const {
+    return {{{"track_linear_velocity", 2}, {"track_angular_velocity", 2}, {"upright", 2}, {"pose", 1}, {"body_ang_vel", -0.05f},
+            {"angular_momentum", -0.02f}, {"dof_pos_limits", -1}, {"action_rate_l2", action_rate_weight_}, {"air_time", 3},
+            {"foot_clearance", -2}, {"foot_swing_height", -0.25f}, {"foot_slip", -0.1f}, {"self_collisions", -1},
+            {"head_pose_tracking", 2}, {"head_pose_bias", bias_weight_}}};
+  }
   // mjlab's reward: sum(weight x term x dt), each term reported (Task::terms).
   void begin_terms() {
     terms.clear();
@@ -201,6 +230,11 @@ class VelocityTask : public Task {
     const f32 r = weight * value * kControlDt;
     terms.push_back({name, r});
     sum_ += r;
+  }
+  // A term of the walking recipe, its weight the one weights() says.
+  void walk(const char* name, f32 value) {
+    for (const auto& [term, weight] : weights())
+      if (std::strcmp(term, name) == 0) return add(name, weight, value);
   }
   // The velocity recipe's terms, as `gates` leave them.
   void walk_terms(const Tick& t, const WalkGates& gates) {
@@ -213,34 +247,34 @@ class VelocityTask : public Task {
     // track_linear_velocity (std^2 0.1) and track_angular_velocity (std^2 0.5), the trunk's origin in
     // its own frame.
     const Vec3 v = m.root_velocity, w = m.root_spin;
-    add("track_linear_velocity", 2, kern::dm::exp(-(square(twist_[0] - v.x) + square(twist_[1] - v.y) + v.z * v.z) / 0.1f));
-    add("track_angular_velocity", 2, kern::dm::exp(-(square(twist_[2] - w.z) + w.x * w.x + w.y * w.y) / 0.5f));
+    walk("track_linear_velocity", kern::dm::exp(-(square(twist_[0] - v.x) + square(twist_[1] - v.y) + v.z * v.z) / 0.1f));
+    walk("track_angular_velocity", kern::dm::exp(-(square(twist_[2] - w.z) + w.x * w.x + w.y * w.y) / 0.5f));
     // upright (std^2 0.05): gravity in trunk_base's frame.
-    add("upright", 2, kern::dm::exp(-(square(p.gravity.x - gates.upright_target[0]) + square(p.gravity.y - gates.upright_target[1])) / 0.05f));
+    walk("upright", kern::dm::exp(-(square(p.gravity.x - gates.upright_target[0]) + square(p.gravity.y - gates.upright_target[1])) / 0.05f));
     // pose: variable_posture on the leg joints; standing below walking_threshold 0.01 (the running
     // std is the walking one).
     {
       const f32* stds = total < 0.01f ? (gates.body_relaxed ? kStdBody : kStdStanding) : kStdWalking;
       f32 e = 0;
       for (i32 i = 0; i < 10; ++i) e += square(p.joint[kLegs[i]]) / square(stds[i % 5]);
-      add("pose", 1, kern::dm::exp(-e / 10.0f));
+      walk("pose", kern::dm::exp(-e / 10.0f));
     }
     // body_ang_vel: the trunk's turning about the world's x and y.
-    add("body_ang_vel", -0.05f, p.spin.x * p.spin.x + p.spin.y * p.spin.y);
+    walk("body_ang_vel", p.spin.x * p.spin.x + p.spin.y * p.spin.y);
     // angular_momentum: |L|^2 (root_angmom).
     const Vec3 L = m.angular_momentum;
-    add("angular_momentum", -0.02f, L.x * L.x + L.y * L.y + L.z * L.z);
+    walk("angular_momentum", L.x * L.x + L.y * L.y + L.z * L.z);
     // dof_pos_limits: how far each joint is beyond its soft limits.
     {
       f32 out = 0;
       for (i32 j = 0; j < kActions; ++j) out += max_of(0.0f, soft_lower_[j] - p.joint[j]) + max_of(0.0f, p.joint[j] - soft_upper_[j]);
-      add("dof_pos_limits", -1, out);
+      walk("dof_pos_limits", out);
     }
     // action_rate_l2, its weight ramped -0.1 -> -1.0 by iteration 1500.
     {
       f32 rate = 0;
       for (i32 j = 0; j < kActions; ++j) rate += square(t.action[j] - t.previous_action[j]);
-      add("action_rate_l2", action_rate_weight_, rate * gates.action_rate_scale);
+      walk("action_rate_l2", rate * gates.action_rate_scale);
     }
     // air_time: per foot, its current air time in (0.125, 0.300) s, while commanded to move.
     {
@@ -249,7 +283,7 @@ class VelocityTask : public Task {
         const f32 air = static_cast<f32>(air_[f]) * kPhysicsDt;
         in_range += air > 0.125f && air < 0.300f ? 1.0f : 0.0f;
       }
-      add("air_time", 3, in_range * moving * gates.air_time_scale);
+      walk("air_time", in_range * moving * gates.air_time_scale);
     }
     // foot_clearance: |height - 0.02| weighted by the foot's speed over the ground, while moving.
     // foot_slip: the foot's squared speed over the ground while in contact, while moving.
@@ -268,12 +302,12 @@ class VelocityTask : public Task {
           peak_[f] = 0;
         }
       }
-      add("foot_clearance", -2, clearance * moving);
-      add("foot_swing_height", -0.25f, swing * moving);
-      add("foot_slip", -0.1f, slip * moving);
+      walk("foot_clearance", clearance * moving);
+      walk("foot_swing_height", swing * moving);
+      walk("foot_slip", slip * moving);
     }
     // self_collisions: contacts among its own parts (the sensor's found).
-    add("self_collisions", -1, static_cast<f32>(m.self_contacts));
+    walk("self_collisions", static_cast<f32>(m.self_contacts));
     // head_pose_tracking (std 0.5): mean over the four neck/head joints of exp(-(err / std)^2).
     // head_pose_bias: -mean |EMA(err)|, tau 1 s, zeroed at the episode's first step.
     {
@@ -287,8 +321,8 @@ class VelocityTask : public Task {
         ema_[i] = (1 - alpha) * ema_[i] + alpha * err * gate;
         bias += std::fabs(ema_[i]);
       }
-      add("head_pose_tracking", 2, track / 4.0f);
-      add("head_pose_bias", bias_weight_, -bias / 4.0f * gate);
+      walk("head_pose_tracking", track / 4.0f);
+      walk("head_pose_bias", -bias / 4.0f * gate);
     }
   }
 
@@ -297,11 +331,9 @@ class VelocityTask : public Task {
     // rel_forward_envs 0.2: microduck keeps the base's) and VelocityCommandCommandOnly's
     // turn-in-place envs (15 %, |wz| in [0.4, 1.0] rad/s).
     note_varied("twist_command");
-    velocity_[0] = commands_.uniform(-0.4f, 0.4f);
-    velocity_[1] = commands_.uniform(-0.3f, 0.3f);
-    velocity_[2] = commands_.uniform(-1.0f, 1.0f);
+    for (i32 i = 0; i < 3; ++i) velocity_[i] = commands_.uniform(-kTwist[i], kTwist[i]);
     standing_ = commands_.uniform() <= rel_standing_;
-    if (commands_.uniform() <= 0.2f) {
+    if (commands_.uniform() <= kForward) {
       note_varied("forward_env");
       velocity_[0] = max_of(std::fabs(velocity_[0]), 0.3f);
       velocity_[1] = velocity_[2] = 0;
@@ -310,17 +342,17 @@ class VelocityTask : public Task {
       note_varied("turn_in_place_env");
       velocity_[0] = velocity_[1] = 0;
       const f32 sign = commands_.uniform() < 0.5f ? -1.0f : 1.0f;
-      velocity_[2] = sign * commands_.uniform(turn_min_frac_ * 1.0f, 1.0f);
+      velocity_[2] = sign * commands_.uniform(turn_min_frac_ * kTwist[2], kTwist[2]);
       standing_ = false;
     }
     if (standing_) note_varied("standing_env");
-    twist_left_ = commands_.uniform(3.0f, 8.0f);
+    twist_left_ = commands_.uniform(kTwistHold[0], kTwistHold[1]);
   }
   void resample_head() {
     // UniformPoseCommand (zero_command_prob 0): each dim uniform in its current range, 2 to 5 s.
     note_varied("head_command");
     for (i32 i = 0; i < 4; ++i) head_[i] = commands_.uniform(-head_range_[i], head_range_[i]);
-    head_left_ = commands_.uniform(2.0f, 5.0f);
+    head_left_ = commands_.uniform(kPoseHold[0], kPoseHold[1]);
   }
   // After the twist's update, every step (a body command that depends on the twist: velstand's).
   virtual void update_body() {}
@@ -328,9 +360,8 @@ class VelocityTask : public Task {
     // The body pose command (x, y, z, roll, pitch, yaw): kept small and its reward weighs 0 in the
     // velocity recipe; it is in the observation for the runtime's layout.
     note_varied("body_command");
-    static const f32 range[6] = {0.005f, 0.005f, 0.005f, 0.05f, 0.05f, 0.05f};
-    for (i32 i = 0; i < 6; ++i) body_[i] = commands_.uniform(-range[i], range[i]);
-    body_left_ = commands_.uniform(2.0f, 5.0f);
+    for (i32 i = 0; i < 6; ++i) body_[i] = commands_.uniform(-kBody[i], kBody[i]);
+    body_left_ = commands_.uniform(kPoseHold[0], kPoseHold[1]);
   }
 
   f32 sum_ = 0;

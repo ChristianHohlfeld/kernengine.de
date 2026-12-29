@@ -82,11 +82,11 @@ struct DuckSiteDef {
 
 constexpr i32 kLinkCount = static_cast<i32>(sizeof kDuckLinks / sizeof kDuckLinks[0]);
 // Collision channels (ColliderComponent::category): the soles, the parts that collide only among the
-// robot's own (micro_duck_self.inc), and of those the battery holder, which meets the lower legs alone
-// (Pollen's class self_collision_only, its contype 2: kDuckPartWalkOnly). The probe's self_contact (the
-// other tasks' sensor) leaves the parts out (World::touching_of without kDuckPartBits); its part_contact
-// and the walk's self_contacts (the velocity recipe's self_collisions) count them: Pollen's sensor counts
-// the holder and the lower legs too (its subtree's contacts), and Kern has the other parts a leg would hit.
+// robot's own (Pollen's class self_collision_only, its contype 2; micro_duck_self.inc) - the lower legs
+// (kDuckPartBit) and the battery holder, which meets the lower legs alone (kDuckHolderBit). The probe's
+// self_contact (the other tasks' sensor) leaves them out (World::touching_of without kDuckPartBits); its
+// part_contact and the walk's self_contacts (the velocity recipe's self_collisions) count them, as
+// Pollen's sensor does (its subtree's contacts).
 // The XL330 housings that touch the floor carry kDuckHousingBit too (walker_ground_forces finds them by it).
 constexpr u32 kDuckHousingBit = 1u << 27, kDuckHolderBit = 1u << 28, kDuckSoleBit = 1u << 29, kDuckPartBit = 1u << 30;
 constexpr u32 kDuckPartBits = kDuckPartBit | kDuckHolderBit;
@@ -309,8 +309,9 @@ void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v) {
     for (f32& k : a->body->inertia) k *= v.trunk_mass;
     a->body->center_of_mass = a->body->center_of_mass + v.trunk_com * S;
   }
-  if (Actor* a = level.find(trunk + 9); a && a->body)  // the head (head_roll)
-    a->body->center_of_mass = a->body->center_of_mass + v.head_com * S;
+  for (std::size_t i = 0; i < std::size(kDuckHeadComLinks); ++i)
+    if (Actor* a = level.find(trunk + static_cast<ActorId>(kDuckHeadComLinks[i])); a && a->body)
+      a->body->center_of_mass = a->body->center_of_mass + v.head_com[i] * S;
 }
 
 namespace {
@@ -895,7 +896,7 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
       // A printed part (a shell, the beak's frame, a bearing, the battery): each its own hull, and on
       // flat ground the points MuJoCo finds on it - mostly one, on which a lying head rocks.
       if (h.kind == kDuckShell && h.contact >= 0) c.contact_model = std::string("micro_duck/") + kDuckShellContacts[h.contact].geom;
-      if (sole) c.category |= kDuckSoleBit;  // (the parts below touch the soles, not the floor)
+      if (sole) c.category |= kDuckSoleBit;  // (the walk's self_contacts counts them by it)
       if (h.kind == kDuckHousing) c.category |= kDuckHousingBit;
       if (named) {
         // (a sole and a printed part of the test scene by their MJCF geom, a housing by its mesh)
@@ -909,14 +910,12 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
     // training) and the real robot's body. Pollen's walking model collides three of its parts with one
     // another: the battery holder on the trunk and the two lower legs (robot_walk.xml, class
     // self_collision_only: contype 2, the MJCF's friction 1 - mjlab's FULL_COLLISION leaves them as they
-    // are; tools/referenz/kollisionen.py). Kern has them as Pollen has them, and gives the robot its other
-    // printed parts and housings too, so a foot cannot go through a hip or an upper leg through the trunk:
-    // those slide on one another (friction 0; against a part of Pollen's it is that part's friction,
-    // MuJoCo's mix). The parts touch nothing else - not the floor, not another thing
-    // (micro_duck_self.inc; docs/walker.md, self-collision). MuJoCo's contact law.
+    // are). Kern has exactly those three: they touch one another and nothing else - not the soles, not the
+    // floor, not another thing (micro_duck_self.inc; docs/walker.md, self-collision; the CI holds the two
+    // sets against each other, tools/referenz/kollisionen.py). MuJoCo's contact law.
     if (soles_only)
       for (const DuckPartHull& h : kDuckPartHulls) {
-        if (h.link != i) continue;
+        if (h.link != i || h.walk == kDuckPartOwn) continue;
         ColliderComponent c;
         c.shape = ColliderShape::hull;
         for (i32 k = 0; k < h.count; ++k) {
@@ -925,10 +924,10 @@ std::vector<Actor> build_micro_duck(bool rollers, bool play, DuckCollisions coll
         }
         c.friction = h.friction;
         soft_contact(c, kDuckLinkInvweight[model][i]);
-        // The battery holder meets the lower legs alone (Pollen's contype 2: its hull spans the battery
-        // and the hip servos beside it); the lower legs meet it, the other parts and the soles.
+        // The battery holder meets the lower legs (its hull spans the battery and the hip servos beside
+        // it), the lower legs meet it and each other.
         c.category = h.walk == kDuckPartWalkOnly ? kDuckHolderBit : kDuckPartBit;
-        c.mask = h.walk == kDuckPartWalkOnly ? kDuckPartBit : kDuckPartBit | kDuckSoleBit | (h.walk == kDuckPartWalk ? kDuckHolderBit : 0u);
+        c.mask = h.walk == kDuckPartWalkOnly ? kDuckPartBit : kDuckPartBits;
         c.impact_sound = "";
         if (named) named->push_back({l.body, h.mesh, c.category, c.mask, c.friction, c.priority, c.condim == 1 ? 1 : 3});
         a.colliders.push_back(c);
@@ -1895,6 +1894,8 @@ void micro_duck_look_at(const f64 target_in_trunk[3], f64 neck, f64 out[4]) {
   }
   for (i32 k = 0; k < 4; ++k) out[k] = q[k];
 }
+
+const char* micro_duck_link_name(i32 link) { return link < 0 || link >= kLinkCount ? "" : kDuckLinks[link].body; }
 
 MicroDuckJoint micro_duck_joint(i32 joint) {
   if (joint < 0 || joint > kJoints) return {};   // (kJoints: the beak, behind the 14 of the policies)

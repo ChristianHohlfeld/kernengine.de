@@ -171,7 +171,7 @@ void DuckEnv::reset() {
     if (n.head_com > 0) note_varied("head_com");
     v.trunk_mass = rng_.uniform(n.mass_min, n.mass_max);
     v.trunk_com = {rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com)};
-    v.head_com = {rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com)};
+    for (Vec3& c : v.head_com) c = {rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com)};
     game::vary_micro_duck(l, duck_, v);
     // Each servo its own (they differ from unit to unit), the bus one delay.
     auto spread = [&](f32 value, f32 rel, const char* name) {

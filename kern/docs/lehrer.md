@@ -61,7 +61,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
 | Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
 | Rumpfmasse und -trägheit | 0,95–1,05 | `MASS_INERTIA_RANDOMIZATION_RANGE` |
-| Schwerpunkt Rumpf, Kopf | ±3 mm je Achse (Lehrpläne weiten das) | `COM_RANDOMIZATION_RANGE`, Kopf ebenso |
+| Schwerpunkt Rumpf, Kopf | ±3 mm je Achse (Lehrpläne weiten das); beim Kopf jedes Teil für sich: Hals, Halsgelenk, Gierteil, Kopf – und das rechte Hüftgier-Teil, das Pollen dort versehentlich führt und behält | `COM_RANDOMIZATION_RANGE`, `HEAD_BODY_NAMES` |
 | Sohlenreibung | 0,7–1,3 | `foot_friction` |
 | Stöße | ±0,3 m/s alle 3–6 s | `VELOCITY_PUSH_RANGE` |
 | Encoder-Versatz | ±0,015 rad je Gelenk und Episode, in der Beobachtung und im Ziel des Servos (mjlab `JointPositionAction`: Ziel minus Versatz; bis 26.12.2026 nur in der Beobachtung – die eingebauten Netze bestehen die Prüfung mit beidem) | `ENCODER_BIAS_RANGE` |

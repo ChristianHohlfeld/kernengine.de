@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -48,8 +49,7 @@ enum class DuckCollisions : u8 {
   /// As the velocity recipe trains (robot_walk.xml): only its two soles touch the floor. Of the robot's
   /// own parts that model collides the battery holder on the trunk and the two lower legs with one
   /// another (and the soles with each other); mjlab's FULL_COLLISION changes nothing of that. Kern has
-  /// those three as Pollen has them and its other printed parts and housings too, colliding among
-  /// themselves and with the soles, never with the floor (docs/walker.md, self-collision).
+  /// exactly these: nothing more, nothing less (docs/walker.md, self-collision).
   walking,
   /// As the velstand recipe trains (robot_allcollisions.xml): every printed part, housing and sole
   /// touches the floor and every part of the robot but its own link's, its parent's and children's,
@@ -134,12 +134,16 @@ ActorId add_micro_duck(Level& level, Vec3 at, bool rollers = false, bool play = 
 constexpr f32 kJumpSeconds = 2.0f;
 constexpr i32 kJumpPhaseSlot = 55;
 
+/// The links whose centre of mass Pollen's recipes vary beside the trunk's, each by its own draw
+/// (HEAD_BODY_NAMES: neck, neck_pitch, yaw_roll_motion, jaw_soft - and bearing_roll, the right hip's yaw
+/// link, which Pollen notes is there by mistake and keeps).
+constexpr i32 kDuckHeadComLinks[] = {6, 7, 8, 9, 10};
 /// A variation of the Micro Duck's build for training (domain randomisation as in Pollen's recipes):
-/// trunk mass and inertia scaled together, the trunk's and the head's centre of mass moved (real
-/// metres). The servos vary through their device profile (servo.h: set_micro_duck_servo).
+/// trunk mass and inertia scaled together, the centres of mass of the trunk and of kDuckHeadComLinks
+/// moved (real metres). The servos vary through their device profile (servo.h: set_micro_duck_servo).
 struct DuckVariation {
   f32 trunk_mass = 1;
-  Vec3 trunk_com, head_com;
+  Vec3 trunk_com, head_com[std::size(kDuckHeadComLinks)];
 };
 /// Applies `v` to the duck whose trunk is `trunk` in `level` (as add_micro_duck laid it out).
 void vary_micro_duck(Level& level, ActorId trunk, const DuckVariation& v);
@@ -159,6 +163,8 @@ std::vector<Actor> micro_duck_sock_actors();
 f32 micro_duck_standing_height();
 struct MicroDuckJoint { f32 lower = 0, upper = 0, home = 0; };
 MicroDuckJoint micro_duck_joint(i32 joint);
+/// The MJCF body of a link (0 the trunk, 1..14 the policy's joints', 15 the beak's lower half).
+const char* micro_duck_link_name(i32 link);
 
 /// The velstand policy (Pollen Robotics' trained network): 61 observations -> 14 joint actions.
 /// Exposed for tests; the runtime calls it from GameWorld::drive_walkers.

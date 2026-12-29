@@ -73,6 +73,7 @@ struct Options : TrainOptions {
   bool as_teacher = false;
   bool joints = false;  // --gelenke: --trace prints the 14 joints of every tick too
   bool collisions = false;  // --kollisionen: what the task's duck collides (tools/referenz/kollisionen.py)
+  bool recipe = false;      // --rezept: what the task's recipe is, number for number (tools/referenz/rezept_soll.py)
   std::string referenz, pruefstand;
   std::string drives;   // --messfahrt-pruefen: BAM logs of kern_robotd --messfahrt (a folder, or files), judged against the servo's model
   std::string fit, fit_name, fit_source;  // --servo-aus-fit bam.json --name N [--quelle text]: a servo profile of one's own fit
@@ -259,6 +260,57 @@ int print_collisions(const Options& o) {
   std::printf("],\n \"nie\": [");
   for (std::size_t i = 0; i < set.never.size(); ++i) std::printf("%s[\"%s\", \"%s\"]", i ? ", " : "", set.never[i][0].c_str(), set.never[i][1].c_str());
   std::printf("]}\n");
+  return 0;
+}
+
+/// --rezept [--task velocity]: what the task's recipe is, as JSON on stdout - the learner's settings, how an
+/// episode is varied and read, and the task's own numbers (Task::settings) at every round at which one of
+/// them changes. tools/referenz/rezept_soll.py holds it against Pollen's configuration.
+int print_recipe(const Options& o) {
+  const Recipe r = recipe_for(o.task);
+  const std::unique_ptr<Task> task = make_task(o.task);
+  if (task->settings().empty()) {
+    std::fprintf(stderr, "kern_lehrer: the task %s does not say its numbers (--rezept: velocity)\n", o.task.c_str());
+    return 2;
+  }
+  const PpoConfig& p = r.ppo;
+  auto widths = [](const std::vector<i32>& v) {
+    std::string s;
+    for (i32 d : v) s += (s.empty() ? "" : ", ") + std::to_string(d);
+    return "[" + s + "]";
+  };
+  std::printf("{\"aufgabe\": \"%s\",\n \"lerner\": {\"actor\": %s, \"critic\": %s, \"init_std\": %.9g, \"steps\": %d, \"epochs\": %d, \"minibatches\": %d, "
+              "\"clip\": %.9g, \"gamma\": %.9g, \"lam\": %.9g, \"value\": %.9g, \"entropy\": %.9g, \"learning_rate\": %.9g, \"kl\": %.9g, \"grad\": %.9g, "
+              "\"adaptive\": %s, \"clipped_value\": %s},\n",
+              o.task.c_str(), widths(p.actor_hidden).c_str(), widths(p.critic_hidden).c_str(), static_cast<double>(p.init_std), p.steps_per_env, p.epochs, p.minibatches,
+              static_cast<double>(p.clip), static_cast<double>(p.gamma), static_cast<double>(p.lam), static_cast<double>(p.value_coef), static_cast<double>(p.entropy_coef),
+              static_cast<double>(p.learning_rate), static_cast<double>(p.desired_kl), static_cast<double>(p.max_grad_norm), p.adaptive_lr ? "true" : "false",
+              p.clipped_value_loss ? "true" : "false");
+  std::printf(" \"episode_s\": %.9g, \"kopf_schwerpunkt\": [", static_cast<double>(task->episode_seconds()));
+  for (std::size_t i = 0; i < std::size(game::kDuckHeadComLinks); ++i) std::printf("%s\"%s\"", i ? ", " : "", game::micro_duck_link_name(game::kDuckHeadComLinks[i]));
+  std::printf("],\n \"ab_runde\": {");
+  std::string last;
+  bool first = true;
+  for (i32 it = 0; it <= task->curriculum_end() + 1; ++it) {
+    task->progress(it);
+    const Task::Noise& n = task->noise;
+    std::vector<std::pair<std::string, f32>> all = task->settings();
+    all.insert(all.end(), {{"gyro_noise", n.gyro}, {"gravity_noise", n.gravity}, {"joint_pos_noise", n.joint_pos}, {"joint_vel_noise", n.joint_vel},
+                           {"encoder_bias", n.encoder_bias}, {"push", n.push * r.push_scale(it)}, {"push_every_min", n.push_every_min}, {"push_every_max", n.push_every_max},
+                           {"trunk_mass_min", n.mass_min}, {"trunk_mass_max", n.mass_max}, {"trunk_com", n.com}, {"head_com", n.head_com},
+                           {"imu_lag", static_cast<f32>(n.imu_lag)}, {"imu_lag_period", static_cast<f32>(n.imu_lag_period)}, {"imu_mount_deg", n.imu_mount}});
+    std::string text;
+    char line[128];
+    for (const auto& [name, value] : all) {
+      std::snprintf(line, sizeof line, "%s\"%s\": %.9g", text.empty() ? "" : ", ", name.c_str(), static_cast<double>(value));
+      text += line;
+    }
+    if (text == last) continue;
+    std::printf("%s\n  \"%d\": {%s}", first ? "" : ",", it, text.c_str());
+    first = false;
+    last = text;
+  }
+  std::printf("}}\n");
   return 0;
 }
 
@@ -1408,6 +1460,7 @@ int main(int argc, char** argv) {
     else if (a == "--zustand") o.state = next();
     else if (a == "--gelenke") o.joints = true;
     else if (a == "--kollisionen") o.collisions = true;
+    else if (a == "--rezept") o.recipe = true;
     else if (a == "--kalibrieren") o.calibrate = next();
     else if (a == "--servo-aus-fit") o.fit = next();
     else if (a == "--name") o.fit_name = next();
@@ -1470,6 +1523,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx --task standup --start front|back|sitting|standing|side [--befehle] [--runde N] [--zustand out.json]   a stand-up from one start; --befehle: the recipe's own commands, not the plain stand; --runde: the curricula as at iteration N; --zustand: every tick's state and terms (tools/referenz/aufstehen_soll.py)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco] [--profil hd1910] [--masse kg] [--gelenke]   one clean episode tick by tick (height, contacts, reward terms; --gelenke: the joints too)\n"
                    "       kern_lehrer --kollisionen [--task velocity]   what the task's duck can collide (JSON), for tools/referenz/kollisionen.py\n"
+                   "       kern_lehrer --rezept [--task velocity]   the recipe, number for number (JSON), for tools/referenz/rezept_soll.py\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
@@ -1528,6 +1582,7 @@ int main(int argc, char** argv) {
   }
   if (!make_task(o.task)) { std::fprintf(stderr, "unknown task %s\n", o.task.c_str()); return 2; }
   if (o.collisions) return print_collisions(o);
+  if (o.recipe) return print_recipe(o);
   if (!o.eval.empty()) return evaluate(o);
   if (!o.trace.empty()) return trace(o);
   if (!o.fit.empty()) return servo_from_fit(o);
