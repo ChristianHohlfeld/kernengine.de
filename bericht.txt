@@ -1,27 +1,27 @@
-Bericht von mag, 2026-12-29 15:44:56 UTC
-Checkout: b8c92dd63b4cdf902af049f11c4387f52d709094
+Bericht von mag, 2026-12-29 15:57:08 UTC
+Checkout: 5597e4f98a4ee4a7d95973cc4831d7b86a4676ae
 Trainer gebaut: 60bcd09aa0ebd2dacbebb250726d3d0e70a699d4
 
 == Dienst (/v1/info)
-{"build": "60bcd09aa0ebd2dacbebb250726d3d0e70a699d4", "service": "884bb4b5a13debb0df440443b19c695e567fae4b", "program": "0d6e2317adcb891de540dc776d51fff986e56060", "workers": 56, "gpuRequired": true, "balance": true, "head": true, "headPlace": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": ["hd1910-chris"], "envsMax": 73}
+{"build": "60bcd09aa0ebd2dacbebb250726d3d0e70a699d4", "service": "884bb4b5a13debb0df440443b19c695e567fae4b", "program": "2ef0f7331797562e05406bc233a8130b34031fcb", "workers": 56, "gpuRequired": true, "balance": true, "head": true, "headPlace": true, "tasks": ["jump", "stand", "velocity", "standup", "velstand"], "checkedTasks": ["velocity", "standup", "velstand"], "checkEvery": 500, "servos": ["xl330", "hd1910", "hd1910-b"], "ownServos": ["hd1910-chris"], "envsMax": 73}
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "9369f92d-58de-571c-8e04-97489d011fac",
- "state": "stopping",
- "message": "Saving the last training iteration",
+ "state": "stopped",
+ "message": "Stopped; latest network and checkpoint kept",
  "stats": {
-  "iteration": 3117,
-  "steps": 306413568,
+  "iteration": 3118,
+  "steps": 306511872,
   "episodes": 106,
-  "meanReturn": 123.07069396972656,
-  "meanLength": 985.3302001953125,
-  "meanStd": 0.1418747752904892,
-  "collectSeconds": 12.410394758,
-  "learnSeconds": 4.206741226,
-  "sps": 5915.82087879964,
-  "snapshot": false
+  "meanReturn": 125.10494232177734,
+  "meanLength": 998.6886596679688,
+  "meanStd": 0.14174911379814148,
+  "collectSeconds": 12.820726577,
+  "learnSeconds": 4.124377791,
+  "sps": 5801.321600924589,
+  "snapshot": true
  },
- "networkIteration": 3100,
+ "networkIteration": 3118,
  "workers": 56,
  "gpus": 2,
  "total": 50000,
@@ -35,23 +35,23 @@ Trainer gebaut: 60bcd09aa0ebd2dacbebb250726d3d0e70a699d4
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 31.0
-GPU[0]		: Temperature (Sensor junction) (C): 32.0
-GPU[0]		: Temperature (Sensor memory) (C): 32.0
+GPU[0]		: Temperature (Sensor edge) (C): 25.0
+GPU[0]		: Temperature (Sensor junction) (C): 27.0
+GPU[0]		: Temperature (Sensor memory) (C): 27.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 33.0
-GPU[1]		: Temperature (Sensor junction) (C): 34.0
-GPU[1]		: Temperature (Sensor memory) (C): 38.0
+GPU[1]		: Temperature (Sensor edge) (C): 27.0
+GPU[1]		: Temperature (Sensor junction) (C): 28.0
+GPU[1]		: Temperature (Sensor memory) (C): 32.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[2]		: Temperature (Sensor edge) (C): 27.0
 GPU[2]		: Temperature (Sensor junction) (C): 28.0
-GPU[2]		: Temperature (Sensor memory) (C): 35.0
+GPU[2]		: Temperature (Sensor memory) (C): 34.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -89,9 +89,6 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-29 15:19 netz/velocity-9369f92d-3000 verdict: FAIL (forward -0.078 m/s, under 0.15)
 
 == Updater (zuletzt)
-2026-12-29 14:31 release 5597e4f waits while the standing order's training is under way
-2026-12-29 14:36 release 5597e4f waits while the standing order's training is under way
-2026-12-29 14:41 release 5597e4f waits while the standing order's training is under way
 2026-12-29 14:46 release 5597e4f waits while the standing order's training is under way
 2026-12-29 14:51 release 5597e4f waits while the standing order's training is under way
 2026-12-29 14:56 release 5597e4f waits while the standing order's training is under way
@@ -104,6 +101,9 @@ GPU[0]		: GPU memory use (%): 0
 2026-12-29 15:34 release 5597e4f waits while the standing order's training is under way
 2026-12-29 15:39 release 5597e4f waits while the standing order's training is under way
 2026-12-29 15:44 release 5597e4f waits while the standing order's training is under way
+2026-12-29 15:50 building 5597e4f with /home/chris/idol-mi50/rocm-6.3.4/root/opt/rocm-6.3.4/bin/hipcc
+2026-12-29 15:52 built trainer 60bcd09aa0ebd2dacbebb250726d3d0e70a699d4
+2026-12-29 15:52 running 5597e4f, trainer 60bcd09aa0ebd2dacbebb250726d3d0e70a699d4
 
 == Training: 9369f92d-58de-571c-8e04-97489d011fac, begonnen 2026-12-29 03:00:32.569817952 +0100
 HIP: 2 GPU(s), 4 independent streams per GPU checked
@@ -112,10 +112,6 @@ training velocity: 4096 envs on 56 threads, 24 steps each per iteration, physics
 KERN_PROGRESS {"iteration":1,"steps":98304,"episodes":2157,"meanReturn":-0.42946112155914307,"meanLength":19.88966178894043,"meanStd":0.9935782551765442,"collectSeconds":10.261199925,"learnSeconds":4.134754897,"sps":6828.584919547756,"snapshot":false}
 it     1        14 s  return  -0.429  len  19.9  value  0.0459  std 0.994  lr 2.0e-04   6829 steps/s (collect 10.26s, learn 4.13s)
 ...
-it  3098     49099 s  return 124.127  len 992.5  value  0.1313  std 0.143  lr 1.1e-04   6846 steps/s (collect 10.11s, learn 4.25s)
-KERN_PROGRESS {"iteration":3098,"steps":304545792,"episodes":110,"meanReturn":124.12725830078125,"meanLength":992.4545288085938,"meanStd":0.1427953988313675,"collectSeconds":10.10813029,"learnSeconds":4.250837701,"sps":6846.174464739775,"snapshot":false}
-it  3099     49116 s  return 118.046  len 947.0  value  0.0813  std 0.143  lr 1.7e-04   6062 steps/s (collect 11.66s, learn 4.56s)
-KERN_PROGRESS {"iteration":3099,"steps":304644096,"episodes":111,"meanReturn":118.04620361328125,"meanLength":946.9729614257812,"meanStd":0.1430102437734604,"collectSeconds":11.657683607,"learnSeconds":4.559960778,"sps":6061.5461571548085,"snapshot":false}
 it  3100     49134 s  return 124.240  len 989.2  value  0.0767  std 0.143  lr 2.6e-04   5841 steps/s (collect 12.48s, learn 4.35s)
 KERN_PROGRESS {"iteration":3100,"steps":304742400,"episodes":101,"meanReturn":124.24049377441406,"meanLength":989.17822265625,"meanStd":0.1428031027317047,"collectSeconds":12.48394123,"learnSeconds":4.345930055,"sps":5841.042889473293,"snapshot":true,"report":{"stand":{"command":[0,0,0],"speed":0.0000022526364773511887,"drift":0.000009283031431550626,"rate":0.0009615716990083456,"touchdowns":0,"seconds":10,"fell":false},"forward":{"command":[0.30000001192092896,0,0],"speed":0.1647164225578308,"drift":0.19951242208480835,"rate":-0.09930388629436493,"touchdowns":4.75,"seconds":10,"fell":false},"turn":{"command":[0,0,0.800000011920929],"speed":-0.001435561804100871,"drift":0.0015102901961654425,"rate":0.5943142175674438,"touchdowns":4.75,"seconds":10,"fell":false},"falls":0}}
 it  3101     49155 s  return 122.511  len 981.6  value  0.0891  std 0.143  lr 1.7e-04   6768 steps/s (collect 10.37s, learn 4.16s)
@@ -152,3 +148,7 @@ it  3116     49419 s  return 121.807  len 974.2  value  0.0692  std 0.142  lr 1.
 KERN_PROGRESS {"iteration":3116,"steps":306315264,"episodes":111,"meanReturn":121.80696105957031,"meanLength":974.189208984375,"meanStd":0.14208337664604187,"collectSeconds":12.871566294,"learnSeconds":4.487701787,"sps":5662.911566392325,"snapshot":false}
 it  3117     49437 s  return 123.071  len 985.3  value  0.0746  std 0.142  lr 1.7e-04   5916 steps/s (collect 12.41s, learn 4.21s)
 KERN_PROGRESS {"iteration":3117,"steps":306413568,"episodes":106,"meanReturn":123.07069396972656,"meanLength":985.3302001953125,"meanStd":0.1418747752904892,"collectSeconds":12.410394758,"learnSeconds":4.206741226,"sps":5915.82087879964,"snapshot":false}
+it  3118     49455 s  return 125.105  len 998.7  value  0.0833  std 0.142  lr 2.6e-04   5801 steps/s (collect 12.82s, learn 4.12s)
+KERN_PROGRESS {"iteration":3118,"steps":306511872,"episodes":106,"meanReturn":125.10494232177734,"meanLength":998.6886596679688,"meanStd":0.14174911379814148,"collectSeconds":12.820726577,"learnSeconds":4.124377791,"sps":5801.321600924589,"snapshot":true}
+stopped at iteration 3118
+wrote /var/lib/kern-lehrer/jobs/9369f92d-58de-571c-8e04-97489d011fac/network.onnx
