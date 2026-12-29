@@ -24309,8 +24309,14 @@ int main(int argc, char** argv) {
     return 0;
   }
   // kern_tests [name-substring] runs a subset.
-  const char* filter = argc > 1 ? argv[1] : nullptr;
+  // CI runs the same registry in four processes after a single ASan/UBSan build.
+  const bool split = argc > 1 && std::strcmp(argv[1], "--shard") == 0;
+  if (split && (argc != 3 || argv[2][0] < '0' || argv[2][0] > '3' || argv[2][1])) return 2;
+  const int shard = split ? argv[2][0] - '0' : 0;
+  const char* filter = !split && argc > 1 ? argv[1] : nullptr;
+  int index = 0;
   for (const Test& t : registry()) {
+    if (split && index++ % 4 != shard) continue;
     if (filter && !std::strstr(t.name, filter)) continue;
     const int before = g_failures;
     t.fn();

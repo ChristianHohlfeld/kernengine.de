@@ -15,6 +15,9 @@ on:
         description: "The proof of the own servo fit instead (kern/tools/servo_fit.sh): BAM's tries, e.g. 100000 (hours)"
         required: false
         default: ""
+concurrency:
+  group: pollen-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -89,8 +92,25 @@ jobs:
           path: beleg/
           if-no-files-found: warn
           retention-days: 30
+  trainer:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.servo_fit == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build once for the three reference checks
+        run: |
+          KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pollen-trainer
+          path: ${{ runner.temp }}/lehrer/kern_lehrer
+          if-no-files-found: error
+          retention-days: 1
+
   referenz:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.servo_fit == '' }}
+    needs: trainer
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -128,6 +148,11 @@ jobs:
           python-version: ${{ steps.quelle.outputs.python }}
       - name: Install MuJoCo, BAM and onnxruntime
         run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pollen-trainer
+          path: ${{ runner.temp }}/lehrer
+      - run: chmod +x "$RUNNER_TEMP/lehrer/kern_lehrer" && mkdir -p referenz
       - name: The imported model is the pinned one
         run: |
           for f in robot_allcollisions_backlash.xml robot_groundcontact_rollers_backlash.xml; do
@@ -143,7 +168,6 @@ jobs:
         run: python3 -I tools/referenz/simulatorwerte.py referenz/soll.json --pruefen kern/third_party/microduck/mujoco_constants.json
       - name: IST - Kern
         run: |
-          KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer"
           "$RUNNER_TEMP/lehrer/kern_lehrer" --referenz referenz/ist.json --policies kern/third_party/microduck \
             --pruefstand "$(ls referenz/pruefstand_*.csv | paste -sd, -)"
       - name: Compare
@@ -279,6 +303,74 @@ jobs:
           { cat referenz/kollisionen_standup.md 2>/dev/null || cat referenz/kollisionen_standup.txt; } >> "$GITHUB_STEP_SUMMARY"
           tail -20 referenz/kollisionen_standup.txt
           exit $status
+      - uses: actions/checkout@v4
+        if: always() && inputs.netz != ''
+        with:
+          ref: ${{ inputs.netz }}
+          path: _netz
+      - name: A trained velocity network in both simulators
+        if: always() && inputs.netz != ''
+        env:
+          NETZ: ${{ inputs.netz }}
+        run: |
+          set +e
+          python3 -I tools/referenz/belohnung_soll.py _microduck_rl _netz/n.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" --sekunden 20 | tee referenz/belohnung_netz.txt
+          status=${PIPESTATUS[0]}
+          { echo "Netz: $NETZ"; echo '```'; cat referenz/belohnung_netz.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pollen-referenz
+          path: referenz/
+          if-no-files-found: warn
+          retention-days: 14
+
+  velstand:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.servo_fit == '' }}
+    needs: trainer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned reference
+        id: quelle
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("tools/referenz/quelle.json"))
+          print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
+          print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
+          print("mjlab_repo=" + q["mjlab"]["repo"]); print("mjlab_commit=" + q["mjlab"]["commit"])
+          print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
+          print("python=" + q["python"])
+          print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.rl_repo }}
+          ref: ${{ steps.quelle.outputs.rl_commit }}
+          path: _microduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.xgo_repo }}
+          ref: ${{ steps.quelle.outputs.xgo_commit }}
+          path: _xgoduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.mjlab_repo }}
+          ref: ${{ steps.quelle.outputs.mjlab_commit }}
+          path: _mjlab
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.quelle.outputs.python }}
+      - name: Install MuJoCo, BAM and onnxruntime
+        run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pollen-trainer
+          path: ${{ runner.temp }}/lehrer
+      - run: chmod +x "$RUNNER_TEMP/lehrer/kern_lehrer" && mkdir -p referenz
       # The velstand layer's rewards (kern/src/lehrer/velstand.cpp): Pollen's formulas, with the weights and
       # curricula read from Pollen's files, on Kern's own states tick by tick - Pollen's velstand network on
       # Kern's velstand task as training varies it, at every stage of the layer's curricula.
@@ -291,6 +383,59 @@ jobs:
           status=${PIPESTATUS[0]}
           { echo '### Die Belohnungen des einen Netzes (velstand)'; echo '```'; cat referenz/velstand.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pollen-velstand
+          path: referenz/
+          if-no-files-found: warn
+          retention-days: 14
+
+  standup:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.servo_fit == '' }}
+    needs: trainer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the pinned reference
+        id: quelle
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          q = json.load(open("tools/referenz/quelle.json"))
+          print("rl_repo=" + q["microduck_rl"]["repo"]); print("rl_commit=" + q["microduck_rl"]["commit"])
+          print("xgo_repo=" + q["xgoduck_rl"]["repo"]); print("xgo_commit=" + q["xgoduck_rl"]["commit"])
+          print("mjlab_repo=" + q["mjlab"]["repo"]); print("mjlab_commit=" + q["mjlab"]["commit"])
+          print("bam=git+https://github.com/" + q["bam"]["repo"] + ".git@" + q["bam"]["commit"])
+          print("python=" + q["python"])
+          print("pakete=" + " ".join(f"{k}=={v}" for k, v in q["pakete"].items()))
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.rl_repo }}
+          ref: ${{ steps.quelle.outputs.rl_commit }}
+          path: _microduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.xgo_repo }}
+          ref: ${{ steps.quelle.outputs.xgo_commit }}
+          path: _xgoduck_rl
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.quelle.outputs.mjlab_repo }}
+          ref: ${{ steps.quelle.outputs.mjlab_commit }}
+          path: _mjlab
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.quelle.outputs.python }}
+      - name: Install MuJoCo, BAM and onnxruntime
+        run: pip install ${{ steps.quelle.outputs.pakete }} "better-actuator-models @ ${{ steps.quelle.outputs.bam }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pollen-trainer
+          path: ${{ runner.temp }}/lehrer
+      - run: chmod +x "$RUNNER_TEMP/lehrer/kern_lehrer" && mkdir -p referenz
       # Pollen's alpha_stand passes mag's stand-up check on the servos the one network may take it from as its stand-up
       # teacher (kern/tools/lehrer_remote.py POLLENS_STAND_PASSES; docs/lehrer.md section 12) - every start, 64 varied.
       - name: Pollen's alpha_stand passes the stand-up check on xl330 and hd1910, also as velstand's teacher
@@ -319,25 +464,10 @@ jobs:
           status=${PIPESTATUS[0]}
           { echo '### Die Belohnungen des Aufstehrezepts'; echo '```'; cat referenz/aufstehen.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
-      - uses: actions/checkout@v4
-        if: always() && inputs.netz != ''
-        with:
-          ref: ${{ inputs.netz }}
-          path: _netz
-      - name: A trained velocity network in both simulators
-        if: always() && inputs.netz != ''
-        env:
-          NETZ: ${{ inputs.netz }}
-        run: |
-          set +e
-          python3 -I tools/referenz/belohnung_soll.py _microduck_rl _netz/n.onnx "$RUNNER_TEMP/lehrer/kern_lehrer" --sekunden 20 | tee referenz/belohnung_netz.txt
-          status=${PIPESTATUS[0]}
-          { echo "Netz: $NETZ"; echo '```'; cat referenz/belohnung_netz.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pollen-referenz
+          name: pollen-standup
           path: referenz/
           if-no-files-found: warn
           retention-days: 14
