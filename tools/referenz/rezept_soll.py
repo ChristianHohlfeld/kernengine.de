@@ -19,6 +19,7 @@ Held against each other, each a failure when it differs - and one that only one 
   * the curricula at every round at which one of the two changes, and the round before;
   * what is varied: pushes, the soles' friction, the trunk's mass, the centres of mass and the bodies
     they are drawn for, the encoders' and the IMU's errors, the start;
+  * which of these last a robot's whole training and which are drawn at every reset;
   * the observations' noise and lateness;
   * the rewards' names and weights (their formulas: belohnung_soll.py).
 What Kern's robot is - its servos, its weight - is the profile's (kern/tools/pollen_pruefen.py).
@@ -205,6 +206,11 @@ def unknown(cfg):
     joint_vel = cfg.observations["actor"].terms["joint_vel"]
     if (joint_vel.delay_min_lag, joint_vel.delay_max_lag) != (1, 1):   # (Kern: walker_observation gives them one tick old)
         out.append(f"the joints' speeds come {joint_vel.delay_min_lag}..{joint_vel.delay_max_lag} ticks late in Pollen's training, one in Kern's")
+    # What is drawn once for a robot and what at every reset, as Kern has it (Task::one_robot; DuckEnv::reset).
+    for name, mode in (("foot_friction", "startup"), ("encoder_bias", "startup"), ("randomize_mass_inertia", "startup"), ("randomize_com", "reset"),
+                       ("randomize_head_com", "reset"), ("randomize_joint_friction", "reset"), ("randomize_armature", "reset")):
+        if cfg.events[name].mode != mode:
+            out.append(f"{name} is drawn at {cfg.events[name].mode} in Pollen's recipe, at {mode} in Kern's")
     if cfg.events["base_com"].params["asset_cfg"].body_names != ():
         out.append("Pollen's recipe moves the centre of mass of base_com's bodies")
     return out
@@ -252,6 +258,8 @@ def main():
     failed += compare(learner, kern["lerner"], "the learner")
     if differ(cfg.episode_length_s, kern["episode_s"]):
         failed.append(f"an episode is {cfg.episode_length_s} s in Pollen's recipe and {kern['episode_s']} s in Kern's")
+    if kern["ein_roboter"] is not True:
+        failed.append("Kern draws a new robot every episode, Pollen's training one for each environment")
     want = [b if b != "(bottom_head_shell|jaw_soft)" else "jaw_soft" for b in bodies]
     if want != kern["kopf_schwerpunkt"]:
         failed.append(f"the head's centres of mass drawn: {want} in Pollen's recipe, {kern['kopf_schwerpunkt']} in Kern's")

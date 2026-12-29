@@ -86,6 +86,8 @@ static std::unique_ptr<DuckEnv> walk_judge(const Recipe& recipe, u64 seed, i32 i
 }
 static bool fallen_over(const game::GameWorld::WalkerProbe& p) { return p.gravity.z > -kern::dm::cos(70.0f * 0.0174532925f); }
 
+bool stands_still(const WalkTrial& t) { return !t.fell && t.drift <= kStandDrift && std::fabs(t.rate) <= kStandTurn; }
+
 WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 seconds) {
   WalkReport rep;
   WalkTrial* trials[3] = {&rep.stand, &rep.forward, &rep.turn};
@@ -122,6 +124,7 @@ WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 sec
         ++held;
         const f32 time = static_cast<f32>(held) * kControlDt;
         t.speed = ((p.position.x - from.x) * ahead.x + (p.position.y - from.y) * ahead.y) / time;
+        t.drift = kern::dm::hypot(p.position.x - from.x, p.position.y - from.y) / time;
         t.rate = (yaw - from_yaw) / time;
         t.touchdowns = static_cast<f32>(touchdowns) / time;
       }
@@ -197,6 +200,7 @@ std::string walk_report_json(const WalkReport& r) {
     for (f32 x : t.command) c.push(static_cast<f64>(x));
     v.set("command", c);
     v.set("speed", static_cast<f64>(t.speed));
+    v.set("drift", static_cast<f64>(t.drift));
     v.set("rate", static_cast<f64>(t.rate));
     v.set("touchdowns", static_cast<f64>(t.touchdowns));
     v.set("seconds", static_cast<f64>(t.seconds));

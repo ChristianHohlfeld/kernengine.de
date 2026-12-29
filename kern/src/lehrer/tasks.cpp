@@ -58,7 +58,6 @@ class StandTask : public Task {
     s.roll = rng.uniform(-3, 3);
     s.pitch = rng.uniform(-3, 3);
     s.dz = rng.uniform(0, 0.005f);
-    s.foot_friction = rng.uniform(0.7f, 1.3f);
     return s;
   }
   f32 reward(const Tick& t, bool& terminal) override {
@@ -105,7 +104,6 @@ class JumpTask : public Task {
     s.yaw = rng.uniform(-180, 180);
     s.roll = rng.uniform(-3, 3);
     s.pitch = rng.uniform(-3, 3);
-    s.foot_friction = rng.uniform(0.7f, 1.3f);
     flown_ = was_airborne_ = false;
     have_z0_ = false;
     ground_z_ = liftoff_z_ = 0;

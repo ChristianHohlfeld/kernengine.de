@@ -330,7 +330,7 @@ CHECK_EVERY = 500
 DUCKS = 4096
 
 def validate(data, build, workers):
-    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","robotHeadForward","robotHeadUp","goOnFrom","startFrom","curriculumFrom","cleanShare","endAfterPasses","endNotBefore"}:
+    if not isinstance(data, dict) or set(data) - {"id","build","task","iterations","envs","envsTotal","seed","initStd","learningRate","servo","robotMass","robotToes","robotHead","robotHeadForward","robotHeadUp","goOnFrom","startFrom","curriculumFrom","cleanShare","endAfterPasses","endNotBefore"}:
         raise ValueError("invalid job fields")
     if data.get("build") != build:
         raise ValueError("Studio and MAG have different trainers (what they compute differs). MAG follows the Studio by itself within minutes of a release (after a running training); try again shortly.")
@@ -350,6 +350,10 @@ def validate(data, build, workers):
         return value
     cfg = {"task":task,"iterations":integer("iterations",1,100000),
            "envs":integer("envs",1,max(1,DUCKS//workers)),"seed":integer("seed",1,4294967295)}
+    # The ducks in all, exactly (Pollen's 4096), however many workers there are and have room: kern_lehrer spreads them,
+    # and what it learns does not depend on how. Without it: `envs` ducks for each worker that has room.
+    if data.get("envsTotal") is not None:
+        cfg["envsTotal"] = integer("envsTotal",1,DUCKS)
     # (cleanShare: the share of episodes on the clean robot, kern_lehrer --sauber-anteil)
     for key in ("initStd","learningRate","cleanShare"):
         val = data.get(key)
@@ -694,15 +698,16 @@ class Job:
                         else:
                             cfg = self.config
                             # With as many workers as fit mag right now (fit, above).
-                            threads,why = fit(server.workers,cfg["envs"],os.environ.get("ROCR_VISIBLE_DEVICES","")) if server.fit else (server.workers,"")
+                            each = max(cfg["envs"],-(-cfg.get("envsTotal",0)//server.workers))
+                            threads,why = fit(server.workers,each,os.environ.get("ROCR_VISIBLE_DEVICES","")) if server.fit else (server.workers,"")
                             if threads < 1:
                                 raise HandOver("mag has no room for a training: "+why)
                             if why:
-                                print("MAG has room for %d of %d workers (%d ducks): %s" % (threads,server.workers,threads*cfg["envs"],why),flush=True)
+                                print("MAG has room for %d of %d workers (%d ducks): %s" % (threads,server.workers,cfg.get("envsTotal",threads*cfg["envs"]),why),flush=True)
                             cmd = [server.binary,"--progress-json","--full-checkpoint","--task",cfg["task"],
-                                   "--threads",str(threads),"--envs",str(threads*cfg["envs"]),
+                                   "--threads",str(threads),"--envs",str(cfg.get("envsTotal",threads*cfg["envs"])),
                                    "--iterations",str(cfg["iterations"]),"--seed",str(cfg["seed"]),
-                                   "--save-every","25","--eval-every","25","--out",str(self.dir/"network.onnx"),
+                                   "--save-every","25","--eval-every","25","--keep-every",str(CHECK_EVERY),"--out",str(self.dir/"network.onnx"),
                                    "--checkpoint",str(self.dir/"learner.ckpt")]
                             for field,flag in (("initStd","--init-std"),("learningRate","--lr"),("servo","--profil"),("robotMass","--masse"),("robotToes","--zehen"),("robotHead","--kopf"),("curriculumFrom","--lehrplan-ab"),("cleanShare","--sauber-anteil")):
                                 if field in cfg:

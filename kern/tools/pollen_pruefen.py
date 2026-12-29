@@ -9,19 +9,20 @@ Chris, 29.12.2026: a training is Pollen's recipe, one to one, on the robot as it
 departure needs his word. What this holds, before anything starts:
 
   * the recipe is trained as it is: from nothing, its rounds at most, 4096 ducks, no other spread to begin
-    with, no curriculum entered late, no share of clean episodes;
-  * the robot is the one that was measured: its weights exactly, and nothing on top of what Pollen varies - no
+    with, no curriculum entered late, no share of clean episodes; it ends by three passed checks in a row, none
+    of them from before its curricula are through;
+  * the robot is one that was measured, its profile there: its weights exactly, and nothing on top of what Pollen varies - no
     spread of the head's weight or place, no later sensors, no filter in front of the network.
 
 A departure Chris agreed to stands in the stage itself, "abweichung": {"startFrom": "why, and when he said so"}
-- one entry for each thing that departs, none for a thing that does not. It is printed.
+- one entry for each thing that departs, none for a thing that does not. It is printed. For walking none has been
+agreed to: there the order cannot approve itself (SETTLED).
 
 What the recipe itself is - its rewards, commands, curricula, collisions, PPO's settings - the workflow
 Pollen-Referenz holds against Pollen's files (tools/referenz/rezept_soll.py, kollisionen.py, belohnung_soll.py).
 Exit code 1: a departure nobody agreed to; 2: the order or a profile cannot be read.
 """
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -32,6 +33,10 @@ DUCKS = 4096   # Pollen's README trains with --env.scene.num-envs 4096
 # max_iterations: MicroduckRlCfg, MicroduckStandUpRlCfg, MicroduckVelStandRlCfg (microduck_rl at the commit of
 # tools/referenz/quelle.json; rezept_soll.py runs the first).
 ROUNDS = {"velocity": 50000, "standup": 15000, "velstand": 6000}
+# Where Kern ends a training before that: after three checked networks in a row that passed, counted from the round at
+# which the recipe's curricula are through (Task::curriculum_end; docs/lehrer-mag.md, "Stufen").
+PASSES, FROM = 3, {"velocity": 2000, "standup": 4000, "velstand": 1400}
+SETTLED = ("velocity",)   # trained as they are, whatever a stage says of an agreement (Chris, 29.12.2026)
 # What a stage can ask of the trainer beside the recipe.
 EXTRA = {"startFrom": "begins as another network", "initStd": "begins with another spread of the actions",
          "curriculumFrom": "enters the curricula late", "cleanShare": "has episodes on the clean robot",
@@ -41,27 +46,18 @@ EXTRA = {"startFrom": "begins as another network", "initStd": "begins with anoth
 # The robots that were measured (kern/docs/kalibrierung.md, "Gewogen"): what their profile has to say, in kg, m, s.
 MEASURED = {
     "hd1910-chris": {
+        "device": "hd1910",
         # the scale, 29.12.2026: 782 g with the battery; the head piece 232 g, with the neck of Pollen's CAD 275 g; it
-        # balances 4 mm in front of the beak's axis, 5 mm behind where the CAD's head has its centre with this weight
-        "robotMass": 0.782, "robotHead": 0.275, "robotHeadForward": -0.005, "robotHeadUp": 0,
-        # the HD-1910's own published training (LuwuDynamics xgoduck_rl a4c78aa, robot/xgoduck_constants.py): its
-        # gears' friction and its commands' lateness; battery and rotor as Pollen has them
-        "frictionScaleMin": 0.9, "frictionScaleMax": 1.3, "delayMin": 0, "delayMax": 0.03, "spreadArmature": 0.1,
+        # balances about 4 mm in front of the beak's axis
+        "robotMass": 0.782, "robotHead": 0.275, "robotHeadForward": -0.005925, "robotHeadUp": 0,
+        # Pollen's draws (microduck_constants.py _BAM_ACTUATOR_KWARGS; microduck_velocity_env_cfg.py): the gears'
+        # friction, the commands' lateness (3 to 6 physics steps of 5 ms), the rotors, the battery
+        "frictionScaleMin": 0.9, "frictionScaleMax": 1.1, "delayMin": 0.015, "delayMax": 0.03, "spreadArmature": 0.1,
         "voltageMin": 6.5, "voltageMax": 8.2, "voltageDropMin": 0, "voltageDropMax": 0.2,
     },
 }
 # What Pollen's training does not do to a robot: each of these is 0, or not there.
 NOTHING = ("robotHeadSpread", "robotHeadPlace", "sensorDelayMax", "sensorFilter", "spreadStiffness", "spreadDamping", "spreadFriction", "spreadTorque")
-# Two trainings that ended before this check and that mag does not start again (their networks are the ones Kern
-# ships). They stay in the order as they were - changed, they would start anew - and are named here by their text.
-ENDED = {
-    "4d00bd8cc31225b9": "the stand-up network of the HD-1910 duck (run c921d396): ended 17.12.2026, passed",
-    "5c681663988a5a4c": "velstand of the HD-1910 duck (run d8e78f8d): ended 18.12.2026, passed",
-}
-
-
-def stage_id(stage):
-    return hashlib.sha256(json.dumps(stage, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
 def departures(stage, profile):
@@ -78,6 +74,15 @@ def departures(stage, profile):
         for key, what in EXTRA.items():
             if key in stage:
                 out[key] = f"{what} ({key} {stage[key]})"
+        for key, want in (("endAfterPasses", PASSES), ("endNotBefore", FROM[task])):
+            if type(stage.get(key)) is not int or stage[key] != want:
+                out[key] = f"{key} {stage.get(key)}: it ends after {PASSES} passed checks in a row from round {FROM[task]} on"
+        if stage.get("servo") not in MEASURED:
+            out["servo"] = f"trains the robot {stage.get('servo', 'xl330')}, not one that was measured ({', '.join(MEASURED)})"
+        elif profile is None:
+            out["servo"] = f"the profile of {stage['servo']} is missing (kern/servos/{stage['servo']}.json)"
+        elif profile.get("name") != stage["servo"] or profile.get("device") != MEASURED[stage["servo"]]["device"]:
+            out["servo"] = f"the profile of {stage['servo']} is another robot's: {profile.get('name')}, {profile.get('device')}"
     if profile is not None:
         name = stage.get("servo")
         for key in NOTHING:
@@ -86,10 +91,10 @@ def departures(stage, profile):
         if name in MEASURED:
             for key, want in MEASURED[name].items():
                 have = profile.get(key, 0)
-                if not isinstance(have, (int, float)) or not math.isclose(have, want, rel_tol=1e-5, abs_tol=1e-7):
+                if key == "device":
+                    continue   # (above)
+                if type(have) not in (int, float) or not math.isclose(have, want, rel_tol=1e-5, abs_tol=1e-7):
                     out[key] = f"the profile {name} has {key} {have}, measured {want}"
-        elif task in ROUNDS:
-            out["servo"] = f"the profile {name} is of a robot nobody measured (MEASURED)"
     return out
 
 
@@ -99,6 +104,8 @@ def judge(stage, profile):
     if not isinstance(agreed, dict) or not all(isinstance(v, str) and v.strip() for v in agreed.values()):
         return ['"abweichung" is not {what departs: why, and when Chris agreed}'], []
     found = departures(stage, profile)
+    if stage.get("task") in SETTLED and agreed:
+        return list(found.values()) + [f"{stage['task']} is trained as it is: no departure has been agreed to"], []
     failed = [text for what, text in found.items() if what not in agreed]
     failed += [f'"abweichung" names {what}, which does not depart' for what in agreed if what not in found]
     return failed, [f"{text} - agreed: {agreed[what]}" for what, text in found.items() if what in agreed]
@@ -117,9 +124,6 @@ def main():
         chosen = list(enumerate(stages)) if a.stufe is None else [(a.stufe, stages[a.stufe])]
         bad = 0
         for n, stage in chosen:
-            if a.stufe is None and stage_id(stage) in ENDED:
-                print(f"stage {n + 1}: {ENDED[stage_id(stage)]}")
-                continue
             path = os.path.join(a.servos, f"{stage.get('servo')}.json")
             profile = None
             if os.path.isfile(path):

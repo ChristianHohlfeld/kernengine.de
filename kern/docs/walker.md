@@ -543,7 +543,7 @@ Hardware ist das alles ungeprüft.
 ### Eine Ente, überall
 
 Die Ente im Beispiel-Level „Micro Duck“, die aus dem Content Drawer und die echte sind **dieselbe**: die gebaute
-(`game::kBuiltDuck`, `hd1910-heavy`): HD-1910-Servos, 0,782 kg, der Kopf 275 g mit dem Schwerpunkt 5 mm hinter dem
+(`game::kBuiltDuck`, `hd1910-heavy`): HD-1910-Servos, 0,782 kg, der Kopf 275 g mit dem Schwerpunkt 5,9 mm hinter dem
 des Modells (gewogen und balanciert, docs/kalibrierung.md, „Gewogen“; dieselben Zahlen wie im Training, `kern/servos/hd1910-chris.json`,
 ein Test hält beide gleich). Sie läuft auf denselben Netzdateien, in derselben Gangart (alpha) und mit derselben
 Aktionsverarbeitung (`actions: robot`) wie unter `kern_robotd`:

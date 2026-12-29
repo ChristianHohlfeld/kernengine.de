@@ -57,18 +57,23 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 |---|---|---|
 | Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
 | Totzeit des Busses | 3–6 Physikschritte zu 5 ms (15–30 ms), in jedem Physikschritt neu gezogen; nie weiter zurück als die seit dem Start gesendeten Kommandos | `delay_min_lag`, `delay_max_lag`: mjlabs Verzögerungspuffer zieht die Verzögerung in jedem Physikschritt neu (`delay_update_period` 0) |
-| Batterie | 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` |
+| Batterie | je Ente fest: 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` (BAMs `vin_tensor`: einmal je Umgebung) |
 | Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
 | Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
-| Rumpfmasse und -trägheit | 0,95–1,05 | `MASS_INERTIA_RANDOMIZATION_RANGE` |
+| Rumpfmasse und -trägheit | je Ente fest: 0,95–1,05, gleichverteilt im Logarithmus | `MASS_INERTIA_RANDOMIZATION_RANGE` (`pseudo_inertia`, `startup`) |
 | Schwerpunkt Rumpf, Kopf | ±3 mm je Achse (Lehrpläne weiten das); beim Kopf jedes Teil für sich: Hals, Halsgelenk, Gierteil, Kopf – und das rechte Hüftgier-Teil, das Pollen dort versehentlich führt und behält | `COM_RANDOMIZATION_RANGE`, `HEAD_BODY_NAMES` |
-| Sohlenreibung | 0,7–1,3 | `foot_friction` |
+| Sohlenreibung | je Ente fest: 0,7–1,3 | `foot_friction` (`startup`) |
 | Stöße | ±0,3 m/s alle 3–6 s | `VELOCITY_PUSH_RANGE` |
-| Encoder-Versatz | ±0,015 rad je Gelenk und Episode, in der Beobachtung und im Ziel des Servos (mjlab `JointPositionAction`: Ziel minus Versatz; bis 26.12.2026 nur in der Beobachtung – die eingebauten Netze bestehen die Prüfung mit beidem) | `ENCODER_BIAS_RANGE` |
+| Encoder-Versatz | je Ente fest: ±0,015 rad je Gelenk, in der Beobachtung und im Ziel des Servos (mjlab `JointPositionAction`: Ziel minus Versatz; bis 26.12.2026 nur in der Beobachtung – die eingebauten Netze bestehen die Prüfung mit beidem) | `ENCODER_BIAS_RANGE` |
 | Rauschen der Beobachtung | Gyro ±0,03, Schwerkraft ±0,01, Winkel ±0,001, Gelenkgeschwindigkeit ±0,25 | dieselben `Unoise` |
-| Einbau der IMU | bis 6° um eine zufällige Achse je Episode | `IMU_ORIENTATION_RANDOMIZATION_ANGLE` |
-| Latenz der IMU | 0 oder 1 Takt | (Kern) |
+| Einbau der IMU | je Ente fest: bis 6° um eine zufällige Achse | `IMU_ORIENTATION_RANDOMIZATION_ANGLE` |
+| Latenz der IMU | Gyro und Schwerkraft jede für sich 0 oder 1 Takt, mit dem Rauschen, mit dem gelesen wurde; die Episode beginnt ohne Verspätung, neu gezogen wird alle 64 Takte ab einer zufälligen Phase | `delay_min_lag` 0, `delay_max_lag` 1, `delay_update_period` 64 (mjlabs `DelayBuffer`) |
 | Saubere Episoden | ein Anteil ohne jede Variation, wenn das Rezept ihn verlangt (`--sauber-anteil`, auf mag `cleanShare`; „Anlaufen aus dem Stand“, unten) | (Kern) |
+
+„Je Ente fest“ heißt: einmal gezogen, für alle Episoden dieser Ente (Pollens Ereignisse mit `mode="startup"`;
+`Task::one_robot`, bis 29.12.2026 zog Kern je Episode neu). Kerns eigene Aufgaben (Sprung, Bewegungen, Szenarien) lernen mit
+wenigen Enten und haben weiter jede Episode eine neue. Der Kritiker sieht alles ohne Rauschen, Versatz und Verspätung, auch die
+Gelenkgeschwindigkeiten von jetzt; der Akteur hat sie einen Takt alt.
 
 Nicht variiert werden, wie bei Pollen, Servo-Steifigkeit und -Dämpfung (dort abgeschaltet).
 

@@ -185,7 +185,7 @@ workers = int(sys.argv[4])
 job_of = lambda key: str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
 job = {"id": job_of(sys.argv[2]), "build": sys.argv[3],
        "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
-       "seed": order["seed"]}
+       "envsTotal": order["envsTotal"], "seed": order["seed"]}
 # What its training goes on from: the earlier orders' jobs (the newest 32), unless the order says.
 origin = order.get("goOnFrom")
 if origin is None:

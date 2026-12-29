@@ -54,6 +54,10 @@ struct Rollout {
   std::vector<f32> observation, critic_obs, action, reward;
   std::vector<u8> terminal, timeout;
   std::vector<f32> last_critic;
+  /// What the learner had as each action was taken, where the collecting went in step with it (Ppo::collect_in_step):
+  /// the action's mean and its log-probability, the critic's value. Empty: the learner works them out (learn()).
+  /// Not in serialize(): rollouts from elsewhere never have them.
+  std::vector<f32> mean, logp, value;
   std::vector<f32> episode_returns;  // episodes that ended during the rollout
   std::vector<i32> episode_lengths;
   f64 seconds = 0;
@@ -70,10 +74,18 @@ class Collector {
   /// `steps` steps of every environment (finished episodes reset); the environments must have been
   /// reset once before the first call.
   void collect(std::vector<Env*>& envs, i32 steps, const Policy& policy, Rollout& out, const ParallelFor& parallel = {});
+  /// The same, one step at a time, for a learner that goes along (Ppo::collect_in_step): begin(), then for every
+  /// step t act() - each environment's action, with the learner's networks and normalisers as they are now, kept in
+  /// `out` with its mean, log-probability and value - and at last end().
+  void begin(std::vector<Env*>& envs, i32 steps, Rollout& out);
+  void act(std::vector<Env*>& envs, i32 t, const Policy& policy, const Mlp& critic, const Normalizer& critic_normalizer, Rollout& out);
+  void end(std::vector<Env*>& envs, Rollout& out);
   std::vector<u8> save() const;
   bool load(const u8* data, std::size_t size, std::size_t environments);
 
  private:
+  void step(Env& env, std::size_t i, std::size_t row, const f32* mean, const std::vector<f32>& stddev, Rollout& out);
+  std::vector<std::vector<std::pair<f32, i32>>> finished_;   // per environment, the episodes that ended in this rollout
   Rng rng_;
   i32 first_env_ = 0;
   std::vector<Rng> env_rng_;
@@ -120,8 +132,14 @@ class Ppo {
   Ppo(const PpoConfig& config, i32 obs_size, i32 critic_size, i32 action_size);
   /// Collect (steps_per_env steps of every environment here, in parallel) and learn.
   IterationStats iterate(std::vector<Env*>& envs, const ParallelFor& parallel = {});
-  /// Learn from rollouts collected elsewhere with the current policy().
+  /// Learn from rollouts collected elsewhere with the current policy(), or in step with this learner.
   IterationStats learn(const std::vector<const Rollout*>& rollouts);
+  /// Collects as rsl_rl does (OnPolicyRunner.learn): at every step all environments act under one state of the
+  /// normalisers, then both normalisers take in what all of them observe next - over the whole of them, whichever
+  /// group they are in - and only then the next step begins. `groups`: one collector and its environments each, in the
+  /// order of their global indices; `parallel` runs the groups.
+  struct Group { Collector* collector; std::vector<Env*>* envs; };
+  void collect_in_step(const std::vector<Group>& groups, i32 steps, const ParallelFor& parallel, std::vector<Rollout>& out);
   void set_parallel(const ParallelFor& parallel) { parallel_ = parallel; }
   /// Starts the actor from a trained network of the same shape (Pollen's velstand, say): its
   /// weights and its observation normaliser, which then stays fixed. Inputs in `new_inputs` were

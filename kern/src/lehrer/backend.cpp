@@ -4,13 +4,14 @@
 
 namespace kern::lehrer {
 
-ThreadBackend::ThreadBackend(i32 workers, i32 envs_per_worker, u64 seed, const EnvFactory& make, EnvPrepare prepare)
+ThreadBackend::ThreadBackend(i32 workers, i32 environments, u64 seed, const EnvFactory& make, EnvPrepare prepare)
     : prepare_(std::move(prepare)), pool_(thread_pool(workers)) {
-  groups_.resize(static_cast<std::size_t>(max_of(1, workers)));
+  const i32 total = max_of(1, environments), n = min_of(max_of(1, workers), total);
+  groups_.resize(static_cast<std::size_t>(n));
   for (std::size_t w = 0; w < groups_.size(); ++w) {
     Group& g = groups_[w];
-    const i32 first = static_cast<i32>(w) * envs_per_worker;
-    g.envs = make(first, envs_per_worker, seed);
+    const i32 k = static_cast<i32>(w), first = k * (total / n) + min_of(k, total % n);
+    g.envs = make(first, total / n + (k < total % n ? 1 : 0), seed);
     for (auto& e : g.envs) {
       e->reset();
       e->stagger();   // (a training's start; a resumed one replays its episodes over this, load_episode)
@@ -26,14 +27,14 @@ i32 ThreadBackend::environments() const {
   return n;
 }
 
-void ThreadBackend::collect(const Policy& policy, i32 steps, i32 iteration, std::vector<Rollout>& out) {
-  out.resize(groups_.size());
-  pool_(static_cast<i32>(groups_.size()), [&](i32 w) {
-    Group& g = groups_[static_cast<std::size_t>(w)];
+void ThreadBackend::collect(Ppo& learner, i32 steps, i32 iteration, std::vector<Rollout>& out) {
+  std::vector<Ppo::Group> groups;
+  for (Group& g : groups_) {
     if (prepare_)
       for (Env* e : g.ptrs) prepare_(*e, iteration);
-    g.collector.collect(g.ptrs, steps, policy, out[static_cast<std::size_t>(w)]);  // its group, on this thread
-  });
+    groups.push_back({&g.collector, &g.ptrs});
+  }
+  learner.collect_in_step(groups, steps, pool_, out);
 }
 
 std::vector<u8> ThreadBackend::save() const {
@@ -79,7 +80,7 @@ bool ThreadBackend::load(const u8* data,std::size_t size) {
 
 IterationStats train_iteration(Ppo& ppo, Backend& backend) {
   std::vector<Rollout> rollouts;
-  backend.collect(ppo.policy(), ppo.config().steps_per_env, ppo.iteration() + 1, rollouts);
+  backend.collect(ppo, ppo.config().steps_per_env, ppo.iteration(), rollouts);
   std::vector<const Rollout*> ptrs;
   for (const Rollout& r : rollouts) ptrs.push_back(&r);
   ppo.set_parallel(backend.update_parallel());

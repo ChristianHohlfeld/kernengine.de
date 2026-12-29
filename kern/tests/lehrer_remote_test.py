@@ -717,15 +717,16 @@ class RemoteTest(unittest.TestCase):
         self.assertEqual(self.request("/v1/jobs",{**self.body,"envs":info["envsMax"]+1})[0],400)
         with patch.object(remote,"SERVO_DIR",self.root/"none"):
             self.assertEqual(self.request("/v1/info")[2]["ownServos"],[])
-        # The tasks it says mag checks are the ones mag-bericht.sh checks (a training of another
+        # The tasks it says mag checks are the ones mag_netz.py checks (a training of another
         # task never ends by its checks: nothing gives its networks a verdict).
         self.assertEqual(info["checkedTasks"],["velocity","standup","velstand"])
         self.assertTrue(set(info["checkedTasks"])<=set(info["tasks"]))
-        checks=[line for line in (TOOLS/"mag-bericht.sh").read_text().splitlines() if "KERN_NETZ_PRUEFEN:-1" in line]
-        self.assertEqual(len(checks),1)
-        self.assertEqual(set(re.findall(r'\[ "\$kind" = ([a-z_]+) \]',checks[0])),set(remote.CHECKED_TASKS))
+        netz=(TOOLS/"mag_netz.py").read_text()
+        checked=re.findall(r'^CHECKED = \((.*?)\)',netz,re.M)
+        self.assertEqual(len(checked),1)
+        self.assertEqual(set(re.findall(r'"([a-z_]+)"',checked[0])),set(remote.CHECKED_TASKS))
         self.assertEqual(info["checkEvery"],500)
-        self.assertEqual(re.findall(r'\$\{KERN_NETZ_EVERY:-(\d+)\}',(TOOLS/"mag-bericht.sh").read_text()),[str(remote.CHECK_EVERY)])
+        self.assertEqual(re.findall(r'"KERN_NETZ_EVERY", "(\d+)"',netz),[str(remote.CHECK_EVERY)])
 
     def test_a_training_for_ones_own_robot_that_ends_by_its_checks(self):
         # What the Studio's Lehrer posts for the built duck: Pollen's walking recipe, the duck's servos,
@@ -772,7 +773,7 @@ class RemoteTest(unittest.TestCase):
             with patch.object(remote,"fit",return_value=(2,"RAM (9.0 GiB free for it)")):
                 self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300,"envs":5})[0],200)
                 ended_by_the_service()
-                self.assertIn("--threads 2 --envs 10 ",last())
+                self.assertIn("--threads 2 --envs 10 ",last());self.assertIn("--keep-every 500 ",last())   # (what mag_netz.py checks)
                 self.assertEqual(json.loads((self.server.job.dir/"workers.json").read_text()),{"workers":2})
                 self.server.retry();ended_by_the_service()      # as many workers as it was saved with: resumed
                 self.assertIn("--threads 2 --envs 10 ",last());self.assertIn("--resume",last())
@@ -786,6 +787,23 @@ class RemoteTest(unittest.TestCase):
                 data=self.wait(lambda d:d["state"] in remote.TERMINAL and "no room" in d["message"])
                 self.server.job.thread.join(5)
                 self.assertTrue(data["interrupted"]);self.assertIn("RAM (1.0 GiB",data["message"])
+    def test_an_order_names_its_ducks_exactly(self):
+        # 4096 are 4096, whatever the workers: 56 of them, or the few that have room.
+        argv=self.root/"argv"
+        binary=Path(self.server.binary)
+        binary.write_text(FAKE.replace("args=sys.argv\n","args=sys.argv\nopen("+repr(str(argv))+",'a').write(' '.join(args[1:])+'\\n')\n",1))
+        self.server.fit=True
+        rooms=[]
+        def room(workers,each,visible):
+            rooms.append((workers,each));return 9,"RAM (9.0 GiB free for it)"
+        with patch.object(self.server,"workers",56),patch.object(remote,"fit",side_effect=room):
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300,"envs":73,"envsTotal":4097})[0],400)
+            self.assertEqual(self.request("/v1/jobs",{**self.body,"iterations":300,"envs":73,"envsTotal":4096})[0],200)
+            self.wait(lambda d:d["state"]=="running" and argv.exists())
+            self.server.job.control("stop");self.server.job.thread.join(10)
+        self.assertIn("--threads 9 --envs 4096 ",argv.read_text())
+        self.assertEqual(rooms,[(56,74)])   # (the room asked for is the fullest worker's)
+
     def test_fit_shrinks_with_what_is_free(self):
         # A made-up machine: /proc/meminfo, /proc/stat, the service's cgroup, two GPUs.
         def machine(available_gib,cap="max",used=0,vram_used=(0,0),busy=0.0,cpus=8):

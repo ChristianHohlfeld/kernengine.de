@@ -137,8 +137,9 @@ trainiert. Eingetragen mit `kern/tools/ente-gewicht.sh 820 --berechnet`.
 | Rest mit Hals und Akku (Akku 97 g, 2S 18650) | 547 g | 530,2 g |
 | Schwerpunkt des Kopfstücks vor der Schnabelachse | 4 mm (von Hand balanciert) | 10 mm |
 
-Der Hals blieb am Rumpf und zählt mit den 42,8 g des CAD zum Kopf: `robotHead` 0,275 und `robotHeadForward` −0,005 (6 mm am
-Kopfstück sind 5 mm am Kopf mit Hals). Nicht gemessen sind die Höhe des Schwerpunkts, seine Lage links und rechts und die
+Der Hals blieb am Rumpf und zählt mit den 42,8 g des CAD zum Kopf: `robotHead` 0,275 und `robotHeadForward`
+−0,005925: Mit diesen Massen liegt der Schwerpunkt des Kopfstücks dann 4,0 mm vor der Schnabelachse (mit −0,005 waren es 5,1 mm;
+ChatGPT hat es nachgerechnet, der Test `the_built_duck_weighs_what_the_scale_said` hält es auf 0,1 mm). Nicht gemessen sind die Höhe des Schwerpunkts, seine Lage links und rechts und die
 Verteilung im Rest; dort gilt das CAD. Test `the_built_duck_weighs_what_the_scale_said`.
 
 **Wie sicher ist das Servomodell?** Geprüft ist, dass Kern das Modell richtig rechnet: am

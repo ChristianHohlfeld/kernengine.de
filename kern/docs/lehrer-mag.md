@@ -240,7 +240,7 @@ Was das Studio anbietet, sagt ihm der Dienst – nichts davon steht ein zweites 
 | `tasks` | die benannten Aufgaben, die ein Job nennen darf (`TASKS`: `jump`, `stand`, `velocity`, `standup`); dazu jede `motion:{…}` und `scenario:{…}` |
 | `checkedTasks`, `checkEvery` | die Aufgaben, deren Netze mag prüft (`velocity`, `standup`), und alle wie viele Runden (500). Die Liste führt `lehrer_remote.py` (`CHECKED_TASKS`, `CHECK_EVERY`); geprüft wird in `mag-bericht.sh`, und `lehrer_remote_test.py` hält beide gegeneinander |
 | `servos`, `ownServos` | die Servos des Trainers mit Namen (`SERVOS`) und die eigenen, deren Profil `kern/servos/<name>.json` in mags Checkout liegt |
-| `envsMax` | Enten je Worker, höchstens: 4096 in allen, durch die Worker geteilt und abgerundet |
+| `envsMax` | Enten je Worker, höchstens: 4096 in allen, durch die Worker geteilt und abgerundet. Der Dauerauftrag nennt dazu `envsTotal`: genau so viele Enten in allen, wie viele Worker auch Platz haben |
 
 Ein Job (`POST /v1/jobs`) darf tragen – alles andere lehnt der Dienst ab (`validate`, HTTP 400 mit `{"error": …}`; nimmt er eine Stufe des Dauerauftrags nicht, schreibt das Update seinen Grund ins Protokoll und damit in mags Bericht: „the service did not take the standing order: <Grund> (…)“):
 
@@ -387,18 +387,26 @@ nicht noch einmal so viele.
 
 Ein Lauf von 50 000 Runden dauert auf mag neun bis zehn Tage (rund 215 Runden je Stunde: je Runde
 etwa 10 s Physik auf allen 56 Kernen und 5 s Lernen auf den GPUs). Auf sein Ende muss niemand warten:
-`mag-bericht.sh` prüft alle 500 Runden das neueste Laufnetz, bevor es als Zweig hinausgeht – auf dem
+`mag_netz.py` (von `mag-bericht.sh` aufgerufen) prüft jede 500. Runde, bevor ihr Netz als Zweig hinausgeht – auf dem
 Roboter, für den es trainiert ist (`kern_lehrer --eval n.onnx --task velocity --profil hd1910
 [--masse …]`): Stehen, vorwärts 0,3 m/s und Drehen 0,8 rad/s je 20 s auf dem sauberen Roboter, dann
 32 Episoden von 20 s, gestreut wie das Training an seinem Ende. Die letzte Zeile ist das Urteil:
 
-- `verdict: PASS`, wenn es steht (Drift unter 0,05 m/s), mindestens halb so schnell läuft und dreht wie
+- Geprüft wird eine Datei, die sich nicht mehr ändert: der ganze Checkpoint genau dieser Runde (`network_it02500.ckpt` im
+  Job, `kern_lehrer --keep-every 500`; die letzten vier bleiben liegen). Runde, Netz und Lernstand darin sind vom selben
+  Moment. Der Roboter der Prüfung ist der des Jobs (`robot.json` und die Angaben des Auftrags), nicht das Profil, das der
+  Checkout inzwischen hat. Auch die letzten Runden eines schon beendeten Laufs werden geprüft.
+- `verdict: PASS`, wenn es steht (es entfernt sich in keiner Richtung schneller als 0,05 m/s und dreht sich höchstens mit
+  0,05 rad/s; bis 29.12.2026 zählte nur der Weg nach vorn, und eine Ente, die sich mit 0,61 rad/s drehte, galt als stehend), mindestens halb so schnell läuft und dreht wie
   befohlen (ein junges Netz schlurft: 0,07 m/s bei 0,3), in keinem der drei Versuche fällt und gestreut
   in höchstens einer von 16 Episoden.
 - Ein Aufsteh-Netz (`standup`) wird genauso geprüft (`kern_lehrer --eval n.onnx --task standup --profil …`):
   `PASS`, wenn es aus Bauch-, Rücken-, Seiten-, Sitz- und Standlage hochkommt und in den gestreuten Episoden
   besteht (docs/lehrer.md Abschnitt 11). Andere Aufgaben gehen ungeprüft hinaus.
-- Was die Prüfung sagt, liegt als `pruefung.txt` neben `n.onnx` im Zweig des Netzes; das Urteil steht
+- `endAfterPasses`: N beendet den Lauf nach N Runden **in Folge** – jede 500. genau einmal, keine fehlt, alle ab
+  `endNotBefore`. Eine Prüfung ohne Urteil wird bis zu zweimal wiederholt. Tests: `kern/tests/mag_netz_test.py`.
+- Was die Prüfung sagt, liegt als `pruefung.txt` neben `n.onnx` im Zweig des Netzes, dazu `herkunft.json` (Job, Runde,
+  Trainer, Konfiguration, SHA-256 von Netz, Checkpoint und Roboter); das Urteil steht
   in `build-hip/netz-pruefung.log` und im Bericht („Netz-Prüfungen“).
 - **`netz/velocity-hd1910-bestanden`** ist immer das neueste Netz, das bestanden hat: das Netz für die
   Ente (`git fetch origin netz/velocity-hd1910-bestanden && git show FETCH_HEAD:n.onnx > velstand.onnx`).

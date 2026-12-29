@@ -29,6 +29,7 @@ class MotionTask final : public Task {
   MotionTask(std::vector<Frame> frames, f32 duration)
       : frames_(std::move(frames)), duration_(duration) {
     noise.push = 0.12f;
+    noise.sole_min = noise.sole_max = 1;
   }
   std::string name() const override { return "motion"; }
   std::vector<std::string> reward_terms() const override { return {"motion", "fall"}; }

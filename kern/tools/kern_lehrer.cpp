@@ -286,7 +286,7 @@ int print_recipe(const Options& o) {
               static_cast<double>(p.clip), static_cast<double>(p.gamma), static_cast<double>(p.lam), static_cast<double>(p.value_coef), static_cast<double>(p.entropy_coef),
               static_cast<double>(p.learning_rate), static_cast<double>(p.desired_kl), static_cast<double>(p.max_grad_norm), p.adaptive_lr ? "true" : "false",
               p.clipped_value_loss ? "true" : "false");
-  std::printf(" \"episode_s\": %.9g, \"kopf_schwerpunkt\": [", static_cast<double>(task->episode_seconds()));
+  std::printf(" \"episode_s\": %.9g, \"ein_roboter\": %s, \"kopf_schwerpunkt\": [", static_cast<double>(task->episode_seconds()), task->one_robot() ? "true" : "false");
   for (std::size_t i = 0; i < std::size(game::kDuckHeadComLinks); ++i) std::printf("%s\"%s\"", i ? ", " : "", game::micro_duck_link_name(game::kDuckHeadComLinks[i]));
   std::printf("],\n \"ab_runde\": {");
   std::string last;
@@ -297,7 +297,7 @@ int print_recipe(const Options& o) {
     std::vector<std::pair<std::string, f32>> all = task->settings();
     all.insert(all.end(), {{"gyro_noise", n.gyro}, {"gravity_noise", n.gravity}, {"joint_pos_noise", n.joint_pos}, {"joint_vel_noise", n.joint_vel},
                            {"encoder_bias", n.encoder_bias}, {"push", n.push * r.push_scale(it)}, {"push_every_min", n.push_every_min}, {"push_every_max", n.push_every_max},
-                           {"trunk_mass_min", n.mass_min}, {"trunk_mass_max", n.mass_max}, {"trunk_com", n.com}, {"head_com", n.head_com},
+                           {"sole_friction_min", n.sole_min}, {"sole_friction_max", n.sole_max}, {"trunk_mass_min", n.mass_min}, {"trunk_mass_max", n.mass_max}, {"trunk_com", n.com}, {"head_com", n.head_com},
                            {"imu_lag", static_cast<f32>(n.imu_lag)}, {"imu_lag_period", static_cast<f32>(n.imu_lag_period)}, {"imu_mount_deg", n.imu_mount}});
     std::string text;
     char line[128];
@@ -349,7 +349,8 @@ std::pair<bool, std::string> judge_walk(const Options& o, const game::WalkerPoli
       why += (why.empty() ? "" : "; ") + std::string(part);
     };
     if (r.stand.fell || r.forward.fell || r.turn.fell) fails("fell on the clean robot (%.0f of 3 trials)%.0s", r.falls(), 0);
-    if (std::fabs(r.stand.speed) > 0.05f) fails("standing it drifts at %.3f m/s (over %.2f)", std::fabs(r.stand.speed), 0.05);
+    if (r.stand.drift > kStandDrift) fails("standing it drifts at %.3f m/s (over %.2f)", r.stand.drift, kStandDrift);
+    if (std::fabs(r.stand.rate) > kStandTurn) fails("standing it turns at %.3f rad/s (over %.2f)", std::fabs(r.stand.rate), kStandTurn);
     if (r.forward.speed < 0.5f * r.forward.command[0]) fails("forward %.3f m/s, under %.2f", r.forward.speed, 0.5 * r.forward.command[0]);
     if (r.turn.rate < 0.5f * r.turn.command[2]) fails("turning %.3f rad/s, under %.2f", r.turn.rate, 0.5 * r.turn.command[2]);
     if (w.falls * 16 > w.episodes) fails("falls %.0f of %.0f varied episodes", w.falls, w.episodes);
@@ -1268,7 +1269,7 @@ int play_practice(const Options& o) {
   }
   Ppo& ppo = *learner;
   ppo.set_stddev(o.practice_std > 0 ? o.practice_std : 0.1f);
-  ThreadBackend backend(threads, per_worker, o.seed, [](i32 first, i32 count, u64 seed) {
+  ThreadBackend backend(threads, per_worker * threads, o.seed, [](i32 first, i32 count, u64 seed) {
     std::vector<std::unique_ptr<Env>> v;
     for (i32 i = 0; i < count; ++i) {
       auto e = std::make_unique<PlayEnv>(seed * 1000003ull + static_cast<u64>(first + i), (first + i) % 2 == 1);  // half clean, half varied

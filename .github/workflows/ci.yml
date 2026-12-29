@@ -240,6 +240,7 @@ jobs:
         run: |
           python3 kern/tests/lehrer_remote_test.py
           python3 -I kern/tests/pollen_pruefen_test.py
+          python3 kern/tests/mag_netz_test.py
           python3 -I kern/tools/pollen_pruefen.py   # (mag's standing order: Pollen's recipe on the robot as it was weighed)
           node kern/tests/lehrer_remote_test.mjs
           bash -n kern/tools/lehrer.sh

@@ -98,10 +98,19 @@ Freigabe und steht dann als `"abweichung"` mit Grund in der Stufe. Drei Prüfung
 - `tools/referenz/kollisionen.py`: Im Lauftraining kollidiert genau, was bei Pollen kollidiert. Bis 29.12.2026 hatte Kern 63
   Hüllen mehr. Der Schwerpunkt jedes Kopfteils wird einzeln gestreut wie bei Pollen, vorher nur der des Kopfstücks.
 
-Was trotzdem anders bleibt, mit Grund: die HD-1910 statt der XL330, mit Befehlsverspätung 0–30 ms (Pollen 15–30) und
-Getriebereibung ×0,9–1,3 (Pollen ×0,9–1,1) aus ihrem veröffentlichten Training (`xgoduck_rl`); der Normierer lernt einmal je Runde statt
-nach jedem Schritt; Reibung der Sohlen und Rumpfmasse werden je Episode statt je Ente gezogen; 4088 statt 4096 Enten (56
-Prozesse); der Kritiker sieht die Gelenkgeschwindigkeiten einen Takt alt wie der Akteur (bei Pollen frisch).
+ChatGPT hat die Strategie und den Quelltext gegengelesen (29.12.2026). Angeglichen sind seitdem auch: die Normierung nach jedem
+Schritt über alle Enten wie in rsl_rl (`Ppo::collect_in_step`; der Test `lehrer_learns_as_rsl_rl_does` hält zwei Runden gegen
+rsl_rl 5.0.1 selbst, `tools/referenz/ppo_soll.py`); genau 4096 Enten bei jeder Zahl von Threads; der Kritiker mit den
+Gelenkgeschwindigkeiten von jetzt; Gyro und Schwerkraft je mit eigener Verspätung; was eine Ente ist (Rumpfmasse, Sohlen,
+Encoder, IMU-Einbau, Akku) einmal je Ente statt je Episode; Lehrpläne (Kern war eine Runde zu früh); Befehlsverspätung 15–30 ms und
+Getriebereibung ×0,9–1,1; der Schwerpunkt des Kopfs (−5,925 mm). Die Prüfung „steht still“ sieht jetzt auch Drehen und
+Weggehen zur Seite, und mag prüft je Runde eine Datei, die sich nicht mehr ändert (`kern/tools/mag_netz.py`).
+
+Was anders bleibt: die Servos (HD-1910 statt XL330; ihr Fit nennt 6 ms Verspätung, darunter liegt keine Ente des Trainings; der
+ganze Weg am Bus der echten Ente ist nicht gemessen) und der Simulator (Box3D statt MuJoCo). Im Browser sammeln die Worker eine
+ganze Runde mit festen Normierern. Offen, vor dem jeweiligen Schritt: Der Daemon filtert den Gyro mit einem Median, den das
+Training nicht hat (vor der echten Ente); `teachers()` nimmt für `hd1910-chris` einen Aufsteher auch ohne bestandene
+Lehrerprüfung (vor velstand); warum das Aufstehen von null in Kern nicht lernt (vor standup).
 Die Läufe A bis D (`3d6b8f77`, `fb25cae1`, `0c4defd7`, `7d6f4237`) lernten auf der geratenen Ente und sind wertlos; D ist am
 29.12.2026 gestoppt.
 

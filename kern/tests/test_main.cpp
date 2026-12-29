@@ -16186,6 +16186,148 @@ TEST(determinism_is_bit_identical_across_builds_and_platforms) {
   CHECK(first_diff < 0);
 }
 
+namespace {
+// Three numbers that wander with what is done to them, and end now and then both ways: too far out (a fall), or
+// after nine steps (a time-out). The critic sees them and one more.
+class WanderEnv : public lehrer::Env {
+ public:
+  explicit WanderEnv(u64 seed) : rng_(seed) {}
+  i32 obs_size() const override { return 3; }
+  i32 critic_size() const override { return 4; }
+  i32 action_size() const override { return 2; }
+  void reset() override {
+    for (f32& v : s_) v = rng_.uniform(-1, 1);
+    steps_ = 0;
+  }
+  const f32* observation() const override { return s_; }
+  const f32* critic() const override { return s_; }
+  Step step(const f32* a) override {
+    s_[0] += 0.3f * a[0];
+    s_[1] = 0.5f * s_[1] + 0.2f * a[1];
+    s_[2] = 4 + 2 * rng_.uniform(-1, 1);
+    s_[3] = s_[0] * s_[1];
+    Step r;
+    r.reward = 1 - s_[0] * s_[0] - 0.1f * a[1] * a[1];
+    r.terminal = std::fabs(s_[0]) > 1.3f;
+    r.timeout = !r.terminal && ++steps_ >= 9;
+    return r;
+  }
+
+ private:
+  lehrer::Rng rng_;
+  f32 s_[4] = {};
+  i32 steps_ = 0;
+};
+}  // namespace
+
+// Two rounds of the learner beside rsl_rl 5.0.1's own (tests/ppo_rsl_rl.txt: tools/referenz/ppo_soll.py runs rsl_rl's
+// OnPolicyRunner loop, its PPO and its normalisers on the very transitions this test writes with KERN_PPO_DUMP=file).
+// What the action's mean, its log-probability and the value were as it was taken; the normalisers, that take in what
+// is seen after every single step; both networks, the actions' spread and the learning rate after the update. One
+// minibatch: which rows come first makes no difference to it.
+TEST(lehrer_learns_as_rsl_rl_does) {
+  lehrer::PpoConfig cfg;
+  cfg.actor_hidden = {8, 6};
+  cfg.critic_hidden = {7, 5};
+  cfg.steps_per_env = 6;
+  cfg.epochs = 5;
+  cfg.minibatches = 1;
+  cfg.seed = 21;
+  lehrer::Ppo ppo(cfg, 3, 4, 2);
+  std::map<std::string, std::vector<f32>> now;
+  auto keep = [&](const std::string& name, const f32* v, std::size_t n) { now[name].assign(v, v + n); };
+  auto network = [&](const std::string& name, const lehrer::Mlp& net) {
+    for (i32 l = 0; l < net.layers(); ++l) {
+      const std::size_t in = static_cast<std::size_t>(net.dims()[static_cast<std::size_t>(l)]), out = static_cast<std::size_t>(net.dims()[static_cast<std::size_t>(l) + 1]);
+      keep(name + "_w" + std::to_string(l), net.weight(l), in * out);
+      keep(name + "_b" + std::to_string(l), net.bias(l), out);
+    }
+  };
+  network("start_actor", ppo.actor());
+  network("start_critic", ppo.critic());
+  std::vector<std::unique_ptr<WanderEnv>> own;
+  std::vector<lehrer::Env*> first, second;   // two groups, 3 and 4 environments: one learner sees them as seven
+  for (i32 i = 0; i < 7; ++i) {
+    own.push_back(std::make_unique<WanderEnv>(100 + static_cast<u64>(i)));
+    own.back()->reset();
+    (i < 3 ? first : second).push_back(own.back().get());
+  }
+  lehrer::Collector one(5, 0), two(5, 3);
+  i32 ended = 0, late = 0;
+  for (i32 round = 0; round < 2; ++round) {
+    std::vector<lehrer::Rollout> r;
+    const std::string at = std::to_string(round) + "_";
+    std::vector<f32> begin;
+    ppo.collect_in_step({{&one, &first}, {&two, &second}}, cfg.steps_per_env, lehrer::thread_pool(2), r);
+    CHECK(r.size() == 2 && r[0].envs == 3 && r[1].envs == 4);
+    auto rows = [&](const std::string& name, auto field, std::size_t width) {   // step by step, all seven side by side
+      std::vector<f32>& out = now[at + name];
+      for (std::size_t t = 0; t < 6; ++t)
+        for (const lehrer::Rollout& g : r) {
+          const auto& v = field(g);
+          const std::size_t n = static_cast<std::size_t>(g.envs) * width;
+          for (std::size_t k = 0; k < n; ++k) out.push_back(static_cast<f32>(v[t * n + k]));
+        }
+    };
+    rows("obs", [](const lehrer::Rollout& g) -> const auto& { return g.observation; }, 3);
+    rows("critic_obs", [](const lehrer::Rollout& g) -> const auto& { return g.critic_obs; }, 4);
+    rows("action", [](const lehrer::Rollout& g) -> const auto& { return g.action; }, 2);
+    rows("reward", [](const lehrer::Rollout& g) -> const auto& { return g.reward; }, 1);
+    rows("terminal", [](const lehrer::Rollout& g) -> const auto& { return g.terminal; }, 1);
+    rows("timeout", [](const lehrer::Rollout& g) -> const auto& { return g.timeout; }, 1);
+    rows("mean", [](const lehrer::Rollout& g) -> const auto& { return g.mean; }, 2);
+    rows("logp", [](const lehrer::Rollout& g) -> const auto& { return g.logp; }, 1);
+    rows("value", [](const lehrer::Rollout& g) -> const auto& { return g.value; }, 1);
+    for (const lehrer::Rollout& g : r) for (std::size_t k = 0; k < g.reward.size(); ++k) ended += g.terminal[k], late += g.timeout[k];
+    std::vector<f32>& last = now[at + "last_obs"];
+    for (const auto& e : own) last.insert(last.end(), e->observation(), e->observation() + 3);
+    std::vector<f32>& last_critic = now[at + "last_critic_obs"];
+    for (const auto& e : own) last_critic.insert(last_critic.end(), e->critic(), e->critic() + 4);
+    keep(at + "norm_mean", ppo.actor_normalizer().mean().data(), 3);
+    keep(at + "norm_var", ppo.actor_normalizer().variance().data(), 3);
+    CHECK(ppo.actor_normalizer().count() == 42.0 * (round + 1));   // (six steps of seven, once each)
+    ppo.learn({&r[0], &r[1]});
+    CHECK(ppo.actor_normalizer().count() == 42.0 * (round + 1));   // ... and not a second time
+    network(at + "actor", ppo.actor());
+    network(at + "critic", ppo.critic());
+    keep(at + "std", ppo.stddev().data(), 2);
+    const f32 lr = ppo.learning_rate();
+    keep(at + "lr", &lr, 1);
+  }
+  CHECK(ended > 3 && late > 0);   // (both ends of an episode are in it)
+  if (const char* path = std::getenv("KERN_PPO_DUMP"))
+    if (FILE* f = std::fopen(path, "w")) {
+      for (const auto& [name, v] : now) {
+        std::fprintf(f, "%s", name.c_str());
+        for (f32 x : v) std::fprintf(f, " %.9g", static_cast<f64>(x));
+        std::fprintf(f, "\n");
+      }
+      std::fclose(f);
+    }
+  std::string path = __FILE__;
+  std::ifstream file(path.substr(0, path.find_last_of('/') + 1) + "ppo_rsl_rl.txt");
+  CHECK(file.good());
+  i32 compared = 0;
+  for (std::string line; std::getline(file, line);) {
+    if (line.empty() || line[0] == '#') continue;
+    std::istringstream words(line);
+    std::string name;
+    words >> name;
+    const std::vector<f32>& have = now[name];
+    f64 want = 0, worst = 0, most = 0;
+    std::size_t k = 0;
+    for (; words >> want; ++k) {
+      if (k < have.size()) worst = std::max(worst, std::fabs(want - static_cast<f64>(have[k])));
+      most = std::max(most, std::fabs(want));
+    }
+    const bool same = k > 0 && k == have.size() && worst <= 2e-6 * std::max(1.0, most);
+    if (!same || std::getenv("KERN_DUCK_PRINT")) std::printf("  %s: %zu numbers (here %zu), at most %.2e apart (largest %.3g)\n", name.c_str(), k, have.size(), worst, most);
+    CHECK(same);
+    ++compared;
+  }
+  CHECK(compared == 38);
+}
+
 TEST(lehrer_runs_the_same_on_any_number_of_workers) {
   // The same run on 1, 2 or 4 workers (8 environments in all): the same policy, bit for bit.
   auto run = [](i32 workers) {
@@ -16194,7 +16336,7 @@ TEST(lehrer_runs_the_same_on_any_number_of_workers) {
     cfg.steps_per_env = 20;
     cfg.seed = 9;
     lehrer::Ppo ppo(cfg, 4, 4, 2);
-    lehrer::ThreadBackend backend(workers, 8 / workers, 77, [](i32 first, i32 count, u64 seed) {
+    lehrer::ThreadBackend backend(workers, 8, 77, [](i32 first, i32 count, u64 seed) {
       std::vector<std::unique_ptr<lehrer::Env>> v;
       for (i32 i = 0; i < count; ++i) v.push_back(std::make_unique<ReachEnv>(seed * 131 + static_cast<u64>(first + i)));
       return v;
@@ -17229,6 +17371,163 @@ TEST(lehrer_the_imu_is_as_late_as_drawn) {
   CHECK(met[0] && met[1] && met[2] && met[3]);
 }
 
+// The gyro and the gravity are late each by its own draw, with the noise they were read with, and an episode begins with
+// neither late: mjlab's DelayBuffer, one for each term (its lag 0 until (step + phase) % period is 0, the phase random).
+TEST(lehrer_gyro_and_gravity_are_late_each_for_itself) {
+  lehrer::DuckEnv env(lehrer::make_velocity_task(), 7);
+  lehrer::Task::Noise& n = env.task().noise;
+  n = lehrer::Task::Noise{};
+  n.joint_pos = n.joint_vel = n.push = n.com = n.head_com = n.imu_mount = n.encoder_bias = 0;
+  n.gyro = n.gravity = 0.02f;
+  i32 apart = 0, together = 0, first_late[2] = {}, repeated = 0;
+  for (i32 episode = 0; episode < 24; ++episode) {
+    env.reset();
+    std::vector<std::array<f32, 6>> clean, seen;
+    i32 since[2] = {-1, -1};
+    for (i32 k = 0; k < 90; ++k) {
+      clean.emplace_back();
+      seen.emplace_back();
+      std::memcpy(clean.back().data(), env.critic(), sizeof(f32) * 6);
+      std::memcpy(seen.back().data(), env.observation(), sizeof(f32) * 6);
+      i32 late[2] = {};
+      for (i32 g = 0; g < 2; ++g) {
+        // (rocking hard, a reading lies nearer to the tick it is of than the noise reaches)
+        auto off = [&](i32 d) {
+          f32 most = 0;
+          for (i32 i = 0; i < 3; ++i)
+            most = max_of(most, std::fabs(seen.back()[static_cast<std::size_t>(3 * g + i)] - clean[static_cast<std::size_t>(k - d)][static_cast<std::size_t>(3 * g + i)]));
+          return most;
+        };
+        CHECK(off(0) <= 0.0201f || (k > 0 && off(1) <= 0.0201f));
+        late[g] = off(0) <= 0.0201f ? 0 : 1;
+        if (late[g] && since[g] < 0) since[g] = k;
+        if (k > 0 && std::memcmp(seen[static_cast<std::size_t>(k)].data() + 3 * g, seen[static_cast<std::size_t>(k - 1)].data() + 3 * g, 3 * sizeof(f32)) == 0) ++repeated;
+      }
+      if (k == 0) CHECK(late[0] == 0 && late[1] == 0);
+      if (k > 0) ++(late[0] == late[1] ? together : apart);
+      f32 action[14] = {};
+      action[2] = action[11] = 0.9f * std::sin(0.9f * static_cast<f32>(k));
+      if (env.step(action).terminal) break;
+    }
+    for (i32 g = 0; g < 2; ++g) first_late[g] = max_of(first_late[g], since[g]);
+  }
+  CHECK(apart > 100 && together > 100);
+  CHECK(first_late[0] > 8 && first_late[1] > 8);   // (the first draw comes after a random phase, not with the episode)
+  CHECK(repeated > 0);   // (a reading that is kept is kept with its noise)
+}
+
+// What a robot is stays with it through its episodes in Pollen's recipes (Task::one_robot): the zeros of its encoders,
+// its IMU's mounting, its trunk's weight, its soles, its battery - and is another's in another environment. What Pollen
+// draws at every reset - the centres of mass, the gears - is new each time; and in Kern's own tasks all of it is.
+TEST(lehrer_a_robot_stays_the_one_it_is) {
+  struct Robot { f32 bias[14], gravity[3], trunk, sole, com, volt, gear; };
+  auto robot = [](lehrer::DuckEnv& env) {
+    Robot r{};
+    env.reset();
+    const f32* o = env.observation();
+    for (i32 j = 0; j < 14; ++j) r.bias[j] = o[6 + j] - env.probe().joint[j];
+    std::memcpy(r.gravity, o + 3, sizeof r.gravity);
+    const game::Level& l = env.world().level();
+    const game::Actor* trunk = l.find(env.duck());
+    r.trunk = trunk->body->mass;
+    r.com = trunk->body->center_of_mass.x;
+    for (const game::ColliderComponent& c : l.find(env.duck() + 5)->colliders) if (c.impact_sound == "builtin:plastic_step") r.sole = c.friction;
+    for (const game::JointComponent& j : l.find(env.duck() + 1)->joints) if (j.servo) r.volt = j.servo_voltage, r.gear = j.servo_friction_scale;
+    return r;
+  };
+  auto quiet = [](lehrer::DuckEnv& env) {
+    env.servo = game::built_duck_profile();
+    env.task().noise.gyro = env.task().noise.gravity = env.task().noise.joint_pos = env.task().noise.joint_vel = 0;
+  };
+  auto same_robot = [](const Robot& a, const Robot& b) {
+    f32 most = std::fabs(a.trunk - b.trunk) + std::fabs(a.sole - b.sole) + std::fabs(a.volt - b.volt);
+    for (i32 j = 0; j < 14; ++j) most = max_of(most, std::fabs(a.bias[j] - b.bias[j]));
+    return most < 1e-5f;
+  };
+  std::vector<f32> trunks;
+  for (u64 seed = 1; seed <= 12; ++seed) {
+    lehrer::DuckEnv env(lehrer::make_velocity_task(), seed);
+    quiet(env);
+    const Robot a = robot(env), b = robot(env), c = robot(env);
+    CHECK(same_robot(a, b) && same_robot(b, c));
+    // (it stands level at its start, turned about the vertical alone: its IMU reads the gravity its mounting gives)
+    for (i32 i = 0; i < 3; ++i) CHECK_NEAR(a.gravity[i], b.gravity[i], 1e-3f);
+    CHECK(a.com != b.com && a.gear != b.gear);
+    CHECK(a.sole >= 0.7f && a.sole <= 1.3f && a.volt >= 6.5f && a.volt <= 8.2f && a.gear >= 0.9f && a.gear <= 1.1f);
+    for (f32 other : trunks) CHECK(std::fabs(other - a.trunk) > 1e-7f);
+    trunks.push_back(a.trunk);
+  }
+  lehrer::DuckEnv own(lehrer::make_stand_task(), 3);
+  quiet(own);
+  const Robot a = robot(own), b = robot(own);
+  CHECK(!same_robot(a, b));
+  // A training that goes on from its checkpoint has the same robots: this episode, and those after it.
+  lehrer::Recipe recipe = lehrer::recipe_for("velocity");
+  recipe.servo = game::built_duck_profile();
+  std::unique_ptr<lehrer::DuckEnv> before = lehrer::make_training_env(recipe, 11, 5), after = lehrer::make_training_env(recipe, 11, 5);
+  before->enable_checkpoint();
+  after->enable_checkpoint();
+  const f32 action[14] = {};
+  for (i32 episode = 0; episode < 3; ++episode) before->reset();
+  for (i32 k = 0; k < 9; ++k) before->step(action);
+  const std::vector<u8> kept = before->save_episode();
+  CHECK(!kept.empty() && after->load_episode(kept.data(), kept.size()));
+  CHECK(same_robot(robot(*before), robot(*after)));   // (each begins its next episode)
+  CHECK(std::memcmp(before->observation(), after->observation(), sizeof(f32) * lehrer::kObs) == 0);
+}
+
+// The critic has the joints' speeds of now, the actor those of a tick ago (Pollen's recipes delay the actor's term alone).
+TEST(lehrer_the_critic_knows_the_speeds_of_now) {
+  lehrer::DuckEnv env(lehrer::make_velocity_task(), 7);
+  env.task().randomize = false;
+  env.reset();
+  f32 before[14] = {}, moved = 0;
+  for (i32 k = 0; k < 40; ++k) {
+    f32 action[14] = {};
+    action[3] = 0.5f * std::sin(0.6f * static_cast<f32>(k));
+    env.step(action);
+    for (i32 j = 0; j < 14; ++j) {
+      CHECK(env.critic()[20 + j] == env.probe().joint_speed[j]);
+      if (k > 0) CHECK_NEAR(env.observation()[20 + j], before[j], 1e-5f);
+      moved = max_of(moved, std::fabs(env.critic()[20 + j] - env.observation()[20 + j]));
+      before[j] = env.probe().joint_speed[j];
+    }
+  }
+  CHECK(moved > 0.5f);
+}
+
+// Told to stand, a duck that turns on the spot or goes aside does not stand (until 29.12.2026 only its way ahead was
+// judged): Pollen's velstand walked in the standing trial by a hand on its command.
+TEST(lehrer_turning_or_going_aside_is_not_standing) {
+  game::WalkerPolicy walk;
+  std::string path = __FILE__;
+  path = path.substr(0, path.find_last_of('/')) + "/../policies/velocity_hd1910.onnx";
+  std::ifstream in(path, std::ios::binary);
+  const std::vector<u8> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  CHECK(game::parse_onnx_policy(Span<const u8>(bytes.data(), bytes.size()), walk));
+  struct Hand { const game::WalkerPolicy* net; f32 twist[3]; };
+  lehrer::Recipe recipe = lehrer::recipe_for("velocity");
+  recipe.servo = game::built_duck_profile();
+  auto stand = [&](f32 x, f32 y, f32 yaw) {
+    Hand hand{&walk, {x, y, yaw}};
+    auto act = [](void* u, const f32* o, f32* a) {
+      const Hand& h = *static_cast<const Hand*>(u);
+      f32 told[61];
+      std::memcpy(told, o, sizeof told);
+      for (i32 i = 0; i < 3; ++i) if (h.twist[i] != 0) told[48 + i] = h.twist[i];
+      h.net->run(told, a);
+    };
+    return lehrer::evaluate_walking(act, &hand, recipe, 8).stand;
+  };
+  const lehrer::WalkTrial still = stand(0, 0, 0), turning = stand(0, 0, 0.8f), aside = stand(0, 0.3f, 0);
+  std::printf("  standing: %.3f m/s, %.3f rad/s; turning on the spot: ahead %.3f, drift %.3f m/s, %.3f rad/s; aside: ahead %.3f, drift %.3f m/s\n",
+              static_cast<f64>(still.drift), static_cast<f64>(still.rate), static_cast<f64>(turning.speed), static_cast<f64>(turning.drift),
+              static_cast<f64>(turning.rate), static_cast<f64>(aside.speed), static_cast<f64>(aside.drift));
+  CHECK(lehrer::stands_still(still));
+  CHECK(std::fabs(turning.speed) < 0.05f && turning.rate > 0.4f && !lehrer::stands_still(turning));
+  CHECK(aside.drift > 0.05f && !lehrer::stands_still(aside));
+}
+
 // A built robot's own chain (ServoProfile::sensor_delay_max, sensor_filter): the gyro is the median of its last three
 // readings (as kern_robotd feeds it), and all it senses comes as many whole ticks late as the episode drew; its last action
 // and commands do not.
@@ -17245,9 +17544,11 @@ TEST(lehrer_a_built_robot_senses_late_and_through_its_filter) {
     env.reset();
     std::vector<std::array<f32, 34>> read;   // (what its controller would have without the delay)
     std::vector<std::array<f32, 3>> gyro;
+    std::array<f32, 14> speeds{};   // (its joints' speeds come a tick old, before any delay: the critic has them now)
     const auto note = [&] {
       std::array<f32, 34> o;
       std::memcpy(o.data(), env.critic(), sizeof o);
+      std::swap_ranges(speeds.begin(), speeds.end(), o.begin() + 20);
       gyro.push_back({o[0], o[1], o[2]});
       const std::size_t k = gyro.size() - 1;
       for (std::size_t i = 0; i < 3; ++i) {
@@ -18449,6 +18750,9 @@ TEST(the_built_duck_is_the_same_one_everywhere) {
         built.robot_head_up == trained.robot_head_up);
   CHECK(built.robot_head_spread == trained.robot_head_spread && built.robot_head_place == trained.robot_head_place && built.sensor_delay_max == trained.sensor_delay_max &&
         built.sensor_filter == trained.sensor_filter);
+  CHECK(built.delay_min == trained.delay_min && built.delay_max == trained.delay_max && built.friction_scale_min == trained.friction_scale_min &&
+        built.friction_scale_max == trained.friction_scale_max && built.voltage_min == trained.voltage_min && built.voltage_max == trained.voltage_max &&
+        built.voltage_drop_max == trained.voltage_drop_max && built.spread_armature == trained.spread_armature);
   // What a level teaches its duck is trained on that robot too; Pollen's recipes stay on his unless a profile is named.
   const lehrer::Recipe taught = lehrer::recipe_for(R"(motion:{"name":"bow","duration":1,"frames":[]})");
   CHECK(taught.servo.name == game::kBuiltDuck && taught.servo.robot_head == built.robot_head && taught.servo.motor == "hd1910-m6");
@@ -18512,7 +18816,7 @@ TEST(the_built_duck_weighs_what_the_scale_said) {
   CHECK(std::fabs(mass - 0.782f) < 0.0005f);
   CHECK(std::fabs(piece - 0.232f) < 0.004f && std::fabs(mass - piece - 0.547f) < 0.004f);
   const f32 beak = l.world_matrix(duck + 15).transform_point({}).x / s;   // (the beak's link has its origin on its axis)
-  CHECK(std::fabs(along / piece - beak - 0.004f) < 0.001f);
+  CHECK(std::fabs(along / piece - beak - 0.004f) < 0.0001f);
   // Its readings are not guessed late or filtered either.
   const game::ServoProfile p = game::built_duck_profile();
   CHECK(p.robot_head_up == 0 && p.robot_head_spread == 0 && p.robot_head_place == 0 && p.sensor_delay_max == 0 && p.sensor_filter == 0);
@@ -18713,7 +19017,7 @@ TEST(studio_a_duck_gets_its_own_weights) {
   for (const json::Value& x : shown["fields"].items()) train = train || (x["type"].as_string() == "action" && x["action"].as_string() == "trainDuck");
   CHECK(train);
   CHECK(field("duck.mass")["value"].as_number() == 782 && field("duck.mass")["reset"].as_number() == 782);
-  CHECK(field("duck.head")["value"].as_number() == 275 && field("duck.headForward")["value"].as_number() == -5);
+  CHECK(field("duck.head")["value"].as_number() == 275 && field("duck.headForward")["value"].as_number() == -5.9 && field("duck.headForward")["reset"].as_number() == -5.9);
   CHECK(field("duck.headUp")["value"].as_number() == 0 && field("duck.mass")["slider"].as_bool());
   const auto link_mass = [&](bool head) {
     f32 m = 0;
@@ -18750,6 +19054,10 @@ TEST(studio_a_duck_gets_its_own_weights) {
   CHECK(f.cmd(R"({"cmd":"undo"})")["ok"].as_bool());
   CHECK(std::isnan(f.s->level().find(duck)->controller->robot_head_forward));
   CHECK(f.cmd(R"({"cmd":"set","path":"duck.head","value":275})")["ok"].as_bool());
+  CHECK(game::to_text(f.s->level()) == built);
+  // (the head's place as the field shows it, rounded to a tenth of a millimetre, is the robot's own -5.925)
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.headForward","value":-5.7})")["ok"].as_bool() && f.s->level().find(duck)->controller->robot_head_forward == -0.0057f);
+  CHECK(f.cmd(R"({"cmd":"set","path":"duck.headForward","value":-5.9})")["ok"].as_bool());
   CHECK(game::to_text(f.s->level()) == built);
   // Another robot: nothing of the duck's own weights stays.
   CHECK(f.cmd(R"({"cmd":"set","path":"duck.mass","value":900})")["ok"].as_bool());
@@ -19408,12 +19716,15 @@ TEST(micro_duck_in_training_meets_itself_at_its_lower_legs) {
     return std::pair<int, int>{all, counted};
   };
   int met = 0;
-  for (int sign = -1; sign <= 1; sign += 2) {
+  for (int sign = -1; sign <= 1; ++sign) {
     GameFixture f;
     game::Level l = game::empty_level();
     l.world.ground = true;
     l.world.gravity = {0, 0, 0};
     const game::ActorId duck = game::add_micro_duck(l, {0, 0, 0.05f * game::kWalkerScale}, false, false, game::DuckCollisions::walking);
+    // (the third way round, with the two lower legs' hulls alone: whole, the soles or the holder are met first or nearly)
+    if (sign == 0)
+      for (game::Actor& a : l.actors) std::erase_if(a.colliders, [](const game::ColliderComponent& c) { return (c.mask & 1u) || !(c.mask & c.category); });
     f.world->sync(l);
     CHECK(f.world->start(l, game::SimMode::simulate));
     for (const std::string& e : f.world->events()) {
@@ -19435,6 +19746,14 @@ TEST(micro_duck_in_training_meets_itself_at_its_lower_legs) {
     action[1] = 0.38f * static_cast<f32>(sign);
     action[9] = -0.5f * static_cast<f32>(sign);
     action[10] = -0.38f * static_cast<f32>(sign);
+    if (sign == 0) {
+      // The shins sent into each other: in free space their hulls would end 20 mm in one another.
+      const f32 inward[5] = {-0.428f, -0.291f, 0.312f, -0.845f, -1.9f};
+      for (int k = 0; k < 5; ++k) {
+        action[k] = inward[k];
+        action[9 + k] = -inward[k];
+      }
+    }
     CHECK(f.world->set_walker_action(duck, action));
     int seen = 0;
     for (int tick = 0; tick < 100; ++tick) {
@@ -19443,6 +19762,7 @@ TEST(micro_duck_in_training_meets_itself_at_its_lower_legs) {
       const auto now = parts_touching(*f.world, duck);
       seen = max_of(seen, now.first - now.second);  // contacts of the parts alone
     }
+    if (sign == 0) CHECK(seen > 0);
     met = max_of(met, seen);
   }
   CHECK(met > 0);  // one way round the legs meet at their parts

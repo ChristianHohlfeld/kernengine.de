@@ -53,10 +53,10 @@ o="$(release "a standing order")"
 printf '%s\n' '{"stufen": [{"name": "stage one", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 4}, {"name": "stage two", "task": "stand", "iterations": 1, "envsTotal": 2, "seed": 5}]}' > "$work/origin/kern/tools/mag-auftrag.json"
 o2="$(release "the standing order as two stages")"
 # (K: an order the service refuses - the one network of servos without a walking network that passed mag's check)
-printf '%s\n' '{"name": "a refused order", "task": "velstand", "servo": "xl330", "iterations": 1, "envsTotal": 2, "seed": 7, "goOnFrom": false, "abweichung": {"iterations": "a test", "envsTotal": "a test"}}' > "$work/origin/kern/tools/mag-auftrag.json"
+printf '%s\n' '{"name": "a refused order", "task": "velstand", "servo": "xl330", "iterations": 1, "envsTotal": 2, "seed": 7, "goOnFrom": false, "abweichung": {"iterations": "a test", "envsTotal": "a test", "servo": "a test", "endAfterPasses": "a test", "endNotBefore": "a test"}}' > "$work/origin/kern/tools/mag-auftrag.json"
 k="$(release "a standing order the service refuses")"
 # (K2: a stage that begins as Pollen's alpha_stand)
-printf '%s\n' '{"name": "a stand-up order from a network", "task": "standup", "iterations": 1, "envsTotal": 2, "seed": 8, "goOnFrom": false, "startFrom": "alpha_stand", "initStd": 0.2, "abweichung": {"iterations": "a test", "envsTotal": "a test", "startFrom": "a test", "initStd": "a test"}}' > "$work/origin/kern/tools/mag-auftrag.json"
+printf '%s\n' '{"name": "a stand-up order from a network", "task": "standup", "iterations": 1, "envsTotal": 2, "seed": 8, "goOnFrom": false, "startFrom": "alpha_stand", "initStd": 0.2, "abweichung": {"iterations": "a test", "envsTotal": "a test", "startFrom": "a test", "initStd": "a test", "servo": "a test", "endAfterPasses": "a test", "endNotBefore": "a test"}}' > "$work/origin/kern/tools/mag-auftrag.json"
 k2="$(release "a standing order that begins as a network")"
 # (K3: a stage that departs from Pollen's recipe and says of nobody who agreed: kern/tools/pollen_pruefen.py)
 printf '%s\n' '{"name": "a walking order that departs", "task": "velocity", "iterations": 50000, "envsTotal": 4096, "seed": 9, "goOnFrom": false, "startFrom": "alpha_stand"}' > "$work/origin/kern/tools/mag-auftrag.json"
@@ -454,116 +454,19 @@ after="$(git -C "$work/origin" rev-parse mag/bericht)"
 git -C "$work/origin" show mag/bericht:bericht.txt | grep -q "^Checkout: $(git -C "$co" rev-parse HEAD)" || fail "the report does not name the checkout"
 KERN_BERICHT_EVERY=3600 "$co/kern/tools/mag-bericht.sh" "$co"
 [ "$(git -C "$work/origin" rev-parse mag/bericht)" = "$after" ] || fail "a report within the hour went out (KERN_BERICHT_EVERY)"
-echo "15b. every 500 rounds the newest network goes to netz/<task>-<run>-<round> (n.onnx), once, beside another run's round"
+echo "15b. before the report, the kept rounds of the trainings are checked and sent (mag_netz.py; every case of it: kern/tests/mag_netz_test.py)"
 job=0123abcd-0000-4000-8000-00000000abcd
 mkdir -p "$work/jobs/$job"
-printf 'onnx of round 1250' > "$work/jobs/$job/network.onnx"
-echo 1250 > "$work/netz_round"
-cat > "$work/netz_mock.py" <<'PY'
-import json, sys
-from http.server import BaseHTTPRequestHandler, HTTPServer
-work, port = sys.argv[1], int(sys.argv[2])
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_GET(self):
-        it = int(open(work + "/netz_round").read())
-        try: passes = int(open(work + "/netz_passes").read())
-        except OSError: passes = 0
-        try: not_before = int(open(work + "/netz_not_before").read())
-        except OSError: not_before = 0
-        try: kind = open(work + "/netz_kind").read().strip()
-        except OSError: kind = "velocity"
-        config = {"endAfterPasses": passes} if passes else {}
-        if not_before: config["endNotBefore"] = not_before
-        body = json.dumps({"id": "0123abcd-0000-4000-8000-00000000abcd", "networkIteration": it, "taskKind": kind, "state": "running",
-                           "config": config}).encode()
-        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-    def do_POST(self):
-        open(work + "/netz_stop", "a").write(self.path + "\n")
-        body = b"{}"
-        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-HTTPServer(("127.0.0.1", port), H).serve_forever()
+python3 - "$work/jobs/$job" <<'PY'
+import json, struct, sys
+parts = [b"KERNPPO3", b"", b"", b"onnx of round 1500", b"{}"]
+open(sys.argv[1] + "/network_it01500.ckpt", "wb").write(struct.pack("<Ii", 0x4b4c4e33, 1500) + b"".join(struct.pack("<Q", len(p)) + p for p in parts))
+json.dump({"config": {"task": "velocity", "iterations": 50000}, "public": {"created": 1}}, open(sys.argv[1] + "/job.json", "w"))
 PY
-python3 "$work/netz_mock.py" "$work" "$netz_port" > /dev/null 2>&1 &
-pids+=($!)
-up=0
-for _ in $(seq 1 300); do curl -fsS --max-time 2 "http://127.0.0.1:$netz_port/v1/current" > /dev/null 2>&1 && { up=1; break; }; sleep 0.1; done
-[ "$up" = 1 ] || fail "the mock service of 15b did not start"
-netz() { KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" "$co/kern/tools/mag-bericht.sh" "$co"; }
-netz
-if [ "$(git -C "$work/origin" show netz/velocity-0123abcd-1250:n.onnx 2>/dev/null)" != "onnx of round 1250" ]; then
-  curl -sS --max-time 5 -H 'X-Kern-Lehrer: 1' "http://127.0.0.1:$netz_port/v1/current" || true
-  KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" bash -x "$co/kern/tools/mag-bericht.sh" "$co" 2>&1 | grep -v '^++ *python3\|^import\|^try\|^    \|^except\|^job, it\|^if re' | head -60
-  fail "the network of round 1250 did not go to netz/velocity-0123abcd-1250"
-fi
-# (a walking network is checked before it goes out: what the check said - here that this is no network - is the branch's second file, and a line in the log)
-git -C "$work/origin" show netz/velocity-0123abcd-1250:pruefung.txt 2>/dev/null | grep -q "kern_lehrer --eval n.onnx --task velocity --profil xl330" || fail "the network of round 1250 went out without its check (pruefung.txt)"
-grep -q "netz/velocity-0123abcd-1250 verdict: none" "$co/build-hip/netz-pruefung.log" || fail "the check of round 1250 is not in build-hip/netz-pruefung.log"
-git -C "$work/origin" for-each-ref --format='%(refname)' 'refs/heads/netz/*bestanden' | grep -q . && fail "a network that did not pass went to netz/...-bestanden"
-echo 1400 > "$work/netz_round"
-netz
-git -C "$work/origin" for-each-ref --format='%(refname)' 'refs/heads/netz/*1400' | grep -q . && fail "a network went out before the next 500 rounds"
-# (an earlier run's round 1500, as mag has it from runs before: this run's round 1500 goes out beside it)
-git -C "$work/origin" branch -q netz/velocity-1500 "$(git -C "$work/origin" rev-parse netz/velocity-0123abcd-1250)"
-echo 1500 > "$work/netz_round"
-printf 'onnx of round 1500' > "$work/jobs/$job/network.onnx"
-netz
+# (the real checker: here it says that this is no network)
+KERN_BERICHT_EVERY=3600 KERN_LEHRER_URL="http://127.0.0.1:$netz_port" KERN_LEHRER_JOBS="$work/jobs" "$co/kern/tools/mag-bericht.sh" "$co"
 [ "$(git -C "$work/origin" show netz/velocity-0123abcd-1500:n.onnx 2>/dev/null)" = "onnx of round 1500" ] || fail "the network of round 1500 did not go to netz/velocity-0123abcd-1500"
-echo "15c. a network that passes is kept on mag with the learner of its round; a run that ends by its checks is asked to end after so many passed in a row"
-printf '#!/bin/sh\necho "verdict: PASS (a test)"\n' > "$work/pruefer"
-chmod +x "$work/pruefer"
-kept="$co/build-hip/bestanden/velocity-xl330"
-echo 2 > "$work/netz_passes"
-for round in 2000 2500; do
-  printf 'onnx of round %s' "$round" > "$work/jobs/$job/network.onnx"
-  printf 'learner of round %s' "$round" > "$work/jobs/$job/learner.ckpt"
-  echo "$round" > "$work/netz_round"
-  KERN_NETZ_PRUEFER="$work/pruefer" netz
-  [ "$(cat "$kept/n.onnx" 2>/dev/null)" = "onnx of round $round" ] && [ "$(cat "$kept/learner.ckpt" 2>/dev/null)" = "learner of round $round" ] &&
-    grep -q "^$job $round verdict: PASS" "$kept/stand.txt" || fail "the passed network of round $round is not kept with its learner in build-hip/bestanden/velocity-xl330"
-  [ "$(git -C "$work/origin" show netz/velocity-xl330-bestanden:n.onnx 2>/dev/null)" = "onnx of round $round" ] || fail "the passed network of round $round is not netz/velocity-xl330-bestanden"
-  if [ "$round" = 2000 ]; then [ ! -e "$work/netz_stop" ] || fail "the run was asked to end after one passed network of two (the round before did not pass)"; fi
-done
-[ "$(cat "$work/netz_stop" 2>/dev/null)" = "/v1/jobs/$job/stop" ] || fail "the run was not asked to end after two passed networks in a row: $(cat "$work/netz_stop" 2>/dev/null)"
-grep -q "netz/velocity-0123abcd-2500 ended: the last 2 networks passed" "$co/build-hip/netz-pruefung.log" || fail "that the run was ended is not in build-hip/netz-pruefung.log"
-[ ! -e "$co/build-hip/.netz-learner.ckpt" ] || fail "the learner's working copy was left behind"
-echo "15d. ... and not before a round (endNotBefore): only the checks from that round on count"
-rm -f "$work/netz_stop"
-echo 3000 > "$work/netz_not_before"
-for round in 3000 3500; do
-  printf 'onnx of round %s' "$round" > "$work/jobs/$job/network.onnx"
-  printf 'learner of round %s' "$round" > "$work/jobs/$job/learner.ckpt"
-  echo "$round" > "$work/netz_round"
-  KERN_NETZ_PRUEFER="$work/pruefer" netz
-  # (rounds 2000 and 2500 passed too: without the round, 3000 would be the third passed in a row)
-  if [ "$round" = 3000 ]; then [ ! -e "$work/netz_stop" ] || fail "the run was asked to end at round 3000 on checks from before round 3000"; fi
-done
-[ "$(cat "$work/netz_stop" 2>/dev/null)" = "/v1/jobs/$job/stop" ] || fail "the run was not asked to end after two passed networks from round 3000 on: $(cat "$work/netz_stop" 2>/dev/null)"
-echo "15e. a network that passes before the checks count does not take the passed network's place"
-echo 5000 > "$work/netz_not_before"
-rm -f "$work/netz_stop"
-printf 'onnx of round 4000' > "$work/jobs/$job/network.onnx"
-printf 'learner of round 4000' > "$work/jobs/$job/learner.ckpt"
-echo 4000 > "$work/netz_round"
-KERN_NETZ_PRUEFER="$work/pruefer" netz
-[ "$(git -C "$work/origin" show netz/velocity-0123abcd-4000:n.onnx 2>/dev/null)" = "onnx of round 4000" ] || fail "the network of round 4000 did not go out as its run's"
-grep -q "netz/velocity-0123abcd-4000 verdict: PASS" "$co/build-hip/netz-pruefung.log" || fail "the check of round 4000 is not in the log"
-[ "$(git -C "$work/origin" show netz/velocity-xl330-bestanden:n.onnx 2>/dev/null)" = "onnx of round 3500" ] || fail "a network from before the checks count became netz/velocity-xl330-bestanden"
-[ "$(cat "$kept/n.onnx" 2>/dev/null)" = "onnx of round 3500" ] && grep -q "^$job 3500 " "$kept/stand.txt" || fail "a network from before the checks count replaced the kept one on mag"
-[ ! -e "$work/netz_stop" ] || fail "the run was asked to end on a check that does not count"
-echo "15f. a stand-up network that passes is checked as velstand's stand teacher too; its verdict is kept beside it, not counted as a check"
-echo standup > "$work/netz_kind"
-rm -f "$work/netz_stop" "$work/netz_passes" "$work/netz_not_before"
-printf '#!/bin/sh\ncase " $* " in *" --als-lehrer "*) echo "verdict: FAIL (not up from back)";; *) echo "verdict: PASS (a test)";; esac\necho "$*" >> %s/pruefer_args\n' "$work" > "$work/pruefer"
-printf 'standup onnx of round 4500' > "$work/jobs/$job/network.onnx"
-printf 'standup learner of round 4500' > "$work/jobs/$job/learner.ckpt"
-echo 4500 > "$work/netz_round"   # (the next 500 rounds: round 4000 went out in 15e)
-KERN_NETZ_PRUEFER="$work/pruefer" netz
-stood="$co/build-hip/bestanden/standup-xl330"
-[ "$(cat "$stood/n.onnx" 2>/dev/null)" = "standup onnx of round 4500" ] || fail "the passed stand-up network was not kept"
-grep -q -- "--eval n.onnx --task velstand --als-lehrer --profil xl330" "$work/pruefer_args" || fail "the stand-up network was not checked as velstand's teacher: $(cat "$work/pruefer_args")"
-grep -q "^$job 4500 verdict: FAIL (not up from back)" "$stood/als-lehrer.txt" || fail "its verdict as the teacher is not beside it: $(cat "$stood/als-lehrer.txt" 2>/dev/null)"
-grep -q "netz/standup-0123abcd-4500 as velstand's stand teacher: FAIL (not up from back)" "$co/build-hip/netz-pruefung.log" || fail "its verdict as the teacher is not in the log"
-[ "$(grep -c "netz/standup-0123abcd-4500.* verdict: " "$co/build-hip/netz-pruefung.log")" = 1 ] || fail "the check as the teacher counts as a check of the run"
-rm -f "$work/netz_kind"
+git -C "$work/origin" show netz/velocity-0123abcd-1500:pruefung.txt 2>/dev/null | grep -q "kern_lehrer --eval n.onnx --task velocity --profil xl330" || fail "the network of round 1500 went out without its check (pruefung.txt)"
+grep -q "netz/velocity-0123abcd-1500 verdict: none" "$co/build-hip/netz-pruefung.log" || fail "the check of round 1500 is not in build-hip/netz-pruefung.log"
+git -C "$work/origin" for-each-ref --format='%(refname)' 'refs/heads/netz/*bestanden' | grep -q . && fail "a network that did not pass went to netz/...-bestanden"
 echo "mag follows the Studio's release: passed"

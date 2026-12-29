@@ -24,9 +24,10 @@ class Backend {
   virtual std::string name() const = 0;
   /// Environments it steps per iteration (all workers together).
   virtual i32 environments() const = 0;
-  /// One rollout per worker: `steps` steps of each of its environments with `policy`; `iteration`
-  /// lets the environments' curricula follow the training.
-  virtual void collect(const Policy& policy, i32 steps, i32 iteration, std::vector<Rollout>& out) = 0;
+  /// One rollout per worker: `steps` steps of each of its environments with `learner`'s policy; `iteration`, the
+  /// iterations learned before this one (0 at the first), lets the environments' curricula follow the training. A
+  /// backend beside the learner goes in step with it (Ppo::collect_in_step).
+  virtual void collect(Ppo& learner, i32 steps, i32 iteration, std::vector<Rollout>& out) = 0;
   /// The runner for the update's parallel work (sequential where there are no threads).
   virtual ParallelFor update_parallel() = 0;
 };
@@ -35,17 +36,17 @@ class Backend {
 /// depend only on (seed, first + k), so that the training does not depend on how the environments
 /// are spread over workers.
 using EnvFactory = std::function<std::vector<std::unique_ptr<Env>>(i32 first, i32 count, u64 seed)>;
-/// Before each iteration, per environment (the curricula: task progress, shove strength).
+/// Before each iteration, per environment (the curricula: task progress, shove strength); `iteration` as in collect().
 using EnvPrepare = std::function<void(Env& env, i32 iteration)>;
 
-/// Native: `workers` groups of environments, each stepped on its own thread. The result is the same
-/// for any number of workers with the same total of environments (docs/lehrer.md, determinism).
+/// Native: `environments` environments in `workers` groups, each stepped on its own thread - as evenly as it goes, the
+/// first groups one more. The result is the same for any number of workers (docs/lehrer.md, determinism).
 class ThreadBackend : public Backend {
  public:
-  ThreadBackend(i32 workers, i32 envs_per_worker, u64 seed, const EnvFactory& make, EnvPrepare prepare = {});
+  ThreadBackend(i32 workers, i32 environments, u64 seed, const EnvFactory& make, EnvPrepare prepare = {});
   std::string name() const override { return "threads"; }
   i32 environments() const override;
-  void collect(const Policy& policy, i32 steps, i32 iteration, std::vector<Rollout>& out) override;
+  void collect(Ppo& learner, i32 steps, i32 iteration, std::vector<Rollout>& out) override;
   ParallelFor update_parallel() override { return pool_; }
   i32 workers() const { return static_cast<i32>(groups_.size()); }
   // Exact native Lehrer state; only valid for DuckEnv groups initialized
