@@ -11,6 +11,18 @@
       "endAfterPasses": 3,
       "endNotBefore": 2000,
       "note": "29.12.2026, Chris: nur Pollens Training mit den gewogenen Werten, keine Vergleichsläufe. Die Läufe A bis D davor lernten auf einer Ente, die es nicht gibt (Kopf 380 g geschätzt, dazu Streuung, späte Sensoren und ein Filter). Seither ist an Pollen angeglichen, was ChatGPT und Claude im Quelltext fanden: Kollisionen, Schwerpunkte je Kopfteil, Normierung nach jedem Schritt, 4096 Enten, Gelenkgeschwindigkeiten des Kritikers, Verspätung und Rauschen der IMU, was je Ente gleich bleibt, Lehrpläne, Befehlsverspätung und Getriebereibung (AGENTS.md). Gezählt wird ab Runde 2000, wenn die Lehrpläne durch sind; 50000 ist Pollens max_iterations. Vor dem Start prüft kern/tools/pollen_pruefen.py Auftrag und Profil."
+    },
+    {
+      "name": "Aufstehen für Chris' gebaute Micro Duck: Pollens Rezept von null, die Ente wie gewogen (782 g, Kopf mit Hals 275 g; 4096 Enten; endet nach 3 bestandenen Prüfungen in Folge ab Runde 4000, höchstens 15000 Runden)",
+      "task": "standup",
+      "servo": "hd1910-chris",
+      "iterations": 15000,
+      "envsTotal": 4096,
+      "seed": 1,
+      "goOnFrom": false,
+      "endAfterPasses": 3,
+      "endNotBefore": 4000,
+      "note": "29.12.2026, Claude und ChatGPT gemeinsam, von Chris so überlassen: von null nach Pollens Rezept, das tools/referenz/rezept_soll.py --task standup Zahl für Zahl hält. Gezählt wird ab Runde 4000, wenn die Lehrpläne durch sind; 15000 ist Pollens max_iterations. Runde 2500 ist der gemeinsame Entscheidungspunkt: Steht sie über mehrere Prüfungen weder vom Bauch noch vom Rücken auf und hängt wie der Lauf d19e217c auf dem Kopf fest, wird der Abbruch gemeinsam beschlossen und die Ursache gesucht; sonst läuft es weiter. Ein Startnetz (alpha_stand) wäre eine Abweichung und braucht Chris' Zustimmung."
     }
   ]
 }
