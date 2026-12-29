@@ -1,0 +1,22 @@
+{
+ "job": "9369f92d-58de-571c-8e04-97489d011fac",
+ "runde": 3000,
+ "aufgabe": "velocity",
+ "trainer": "60bcd09aa0ebd2dacbebb250726d3d0e70a699d4",
+ "konfiguration": {
+  "task": "velocity",
+  "iterations": 50000,
+  "envs": 73,
+  "seed": 1,
+  "envsTotal": 4096,
+  "servo": "hd1910-chris",
+  "endAfterPasses": 3,
+  "endNotBefore": 2000
+ },
+ "sha256": {
+  "n.onnx": "9f7992f14c3ee1e8376b89a3e9d6b79d84657e4bc87fb8a5b4d52cbd44cd8d2b",
+  "checkpoint": "275302c3ce010f3e93d997fbcce6abe21b2b1eb64a3ff774accf3e09a929b9ec",
+  "robot.json": "de21e10398fbfab6dc585f5cd4f17be9e700d23c43326234505a1c3a96186af0"
+ },
+ "urteil": "FAIL (forward -0.078 m/s, under 0.15)"
+}
