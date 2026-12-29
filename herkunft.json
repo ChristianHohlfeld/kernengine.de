@@ -1,0 +1,22 @@
+{
+ "job": "5939d1b2-81b3-56e6-872b-59def5eb7658",
+ "runde": 1500,
+ "aufgabe": "velocity",
+ "trainer": "5976f021e8bcd88ff4902ce764ab44e2e3125d61",
+ "konfiguration": {
+  "task": "velocity",
+  "iterations": 50000,
+  "envs": 73,
+  "seed": 1,
+  "envsTotal": 4096,
+  "servo": "hd1910-chris",
+  "endAfterPasses": 3,
+  "endNotBefore": 2000
+ },
+ "sha256": {
+  "n.onnx": "6a1c00bda09cf8a51725766474ccfa8c8f1f0f923c3e5c23bfde166332cd4ed6",
+  "checkpoint": "02f0e5fe06217e2925bb104943dc4a594dd04002b76a872557d4a1e457603230",
+  "robot.json": "92d472d2ee7dbad2f5f853929895e0230916dc5d611ba7de92aa3c363da8d1db"
+ },
+ "urteil": "FAIL (falls 7 of 32 varied episodes)"
+}
