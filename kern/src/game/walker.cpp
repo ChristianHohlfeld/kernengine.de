@@ -555,11 +555,12 @@ ServoProfile built_duck_profile() {
   // Weighed (docs/kalibrierung.md, "Gewogen"): 782 g with its battery (23.12.2026); taken apart at the head pitch joint
   // (29.12.2026) the head with its bracket 232 g, the rest 547 g. With the neck, which stayed on the body, at what the CAD
   // and its two HD-1910 say (42.8 g) the head as Kern counts it - neck, head, beak - is 275 g. The
-  // head balances 4 mm in front of the beak's axis (Chris, by hand), 6 mm behind the CAD's: 5 mm for the head with the
-  // neck. Its height is the CAD's: not measured. No late or filtered readings: nothing here is guessed.
+  // detached piece balances about 4 mm in front of the beak's axis (Chris, by hand). At these masses a -5 mm
+  // whole-head shift places it at +5.0956 mm. Correct the moment by (4 - 5.0956) * 232.191 / 275 mm.
+  // Its height is the CAD's (not measured).
   p.robot_mass = 0.782f;
   p.robot_head = 0.275f;
-  p.robot_head_forward = -0.005f;
+  p.robot_head_forward = -0.005925f;
   return p;
 }
 

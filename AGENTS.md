@@ -11,6 +11,13 @@ Auf `main` laufen zwei Arbeitsstränge, die sich `main`, die CI und die Regeln t
 
 Wer an einem Strang arbeitet, schreibt dessen Abschnitt fort.
 
+## Ergänzung zum Laufauftrag vom 29.12.2026
+
+Der nominelle Kopfversatz folgt aus dem Moment des abgenommenen Stücks bei den gewogenen Massen.
+Der Test für die beiden Unterschenkel prüft zusätzlich eine Pose mit weggeklappten Füßen.
+Die alten Bewegungen bleiben erhalten. Die neue Bewegung muss selbst einen Kontaktimpuls erzeugen.
+Das ist eine Testpose in der Simulation. Der Trainingsauftrag bleibt unverändert.
+
 ## Das Ziel (Ente)
 
 Chris' echte Micro Duck (Pollen Robotics' Entwurf, nachgebaut mit Feetech-HD-1910-Servos, 0,82 kg)

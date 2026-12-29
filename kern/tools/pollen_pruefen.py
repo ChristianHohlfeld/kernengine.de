@@ -44,7 +44,7 @@ MEASURED = {
     "hd1910-chris": {
         # the scale, 29.12.2026: 782 g with the battery; the head piece 232 g, with the neck of Pollen's CAD 275 g; it
         # balances 4 mm in front of the beak's axis, 5 mm behind where the CAD's head has its centre with this weight
-        "robotMass": 0.782, "robotHead": 0.275, "robotHeadForward": -0.005, "robotHeadUp": 0,
+        "robotMass": 0.782, "robotHead": 0.275, "robotHeadForward": -0.005925, "robotHeadUp": 0,
         # the HD-1910's own published training (LuwuDynamics xgoduck_rl a4c78aa, robot/xgoduck_constants.py): its
         # gears' friction and its commands' lateness; battery and rotor as Pollen has them
         "frictionScaleMin": 0.9, "frictionScaleMax": 1.3, "delayMin": 0, "delayMax": 0.03, "spreadArmature": 0.1,

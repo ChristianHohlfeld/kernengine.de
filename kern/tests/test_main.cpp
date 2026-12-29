@@ -19408,7 +19408,7 @@ TEST(micro_duck_in_training_meets_itself_at_its_lower_legs) {
     return std::pair<int, int>{all, counted};
   };
   int met = 0;
-  for (int sign = -1; sign <= 1; sign += 2) {
+  for (int sign = -1; sign <= 1; ++sign) {
     GameFixture f;
     game::Level l = game::empty_level();
     l.world.ground = true;
@@ -19435,6 +19435,16 @@ TEST(micro_duck_in_training_meets_itself_at_its_lower_legs) {
     action[1] = 0.38f * static_cast<f32>(sign);
     action[9] = -0.5f * static_cast<f32>(sign);
     action[10] = -0.38f * static_cast<f32>(sign);
+    if (sign == 0) {
+      // With only Pollen's two leg hulls the old inward sweep hits the soles first.
+      // Fold the feet away and bring the shins together. At the target the leg hulls
+      // intersect while the soles still have 5.8 mm of clearance (unscaled).
+      const f32 inward[5] = {-0.435f, -0.295f, 0.25f, 0.25f, -1.9f};
+      for (int k = 0; k < 5; ++k) {
+        action[k] = inward[k];
+        action[9 + k] = -inward[k];
+      }
+    }
     CHECK(f.world->set_walker_action(duck, action));
     int seen = 0;
     for (int tick = 0; tick < 100; ++tick) {
@@ -19443,6 +19453,7 @@ TEST(micro_duck_in_training_meets_itself_at_its_lower_legs) {
       const auto now = parts_touching(*f.world, duck);
       seen = max_of(seen, now.first - now.second);  // contacts of the parts alone
     }
+    if (sign == 0) CHECK(seen > 0);
     met = max_of(met, seen);
   }
   CHECK(met > 0);  // one way round the legs meet at their parts
