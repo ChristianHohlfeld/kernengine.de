@@ -1,0 +1,22 @@
+{
+ "job": "9369f92d-58de-571c-8e04-97489d011fac",
+ "runde": 1000,
+ "aufgabe": "velocity",
+ "trainer": "60bcd09aa0ebd2dacbebb250726d3d0e70a699d4",
+ "konfiguration": {
+  "task": "velocity",
+  "iterations": 50000,
+  "envs": 73,
+  "seed": 1,
+  "envsTotal": 4096,
+  "servo": "hd1910-chris",
+  "endAfterPasses": 3,
+  "endNotBefore": 2000
+ },
+ "sha256": {
+  "n.onnx": "ef829fe38d8a68b316eccf4a2fd60428b38556dcfb3493ab9029a47604b4a186",
+  "checkpoint": "108ee8c8a3a8fffcacd79e0fc798dce31da037819f484cfaa94260e8982b2360",
+  "robot.json": "de21e10398fbfab6dc585f5cd4f17be9e700d23c43326234505a1c3a96186af0"
+ },
+ "urteil": "FAIL (standing it turns at 0.085 rad/s (over 0.05); forward 0.013 m/s, under 0.15; turning 0.305 rad/s, under 0.40; falls 13 of 32 varied episodes)"
+}
