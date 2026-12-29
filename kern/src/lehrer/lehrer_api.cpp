@@ -73,7 +73,7 @@ KERN_EXPORT(kern_lehrer_create) i32 kern_lehrer_create(const char* task, u32 tas
 /// Before iteration `iteration` (from 1): the task's curricula and the shoves, as the recipe says.
 KERN_EXPORT(kern_lehrer_progress) void kern_lehrer_progress(i32 iteration) {
   if (!g) return;
-  for (auto& e : g->envs) prepare_env(*e, g->recipe, iteration);
+  for (auto& e : g->envs) prepare_env(*e, g->recipe, max_of(0, iteration - 1));   // (the iterations learned before it: backend.h)
 }
 
 /// Hands the collector the policy to act with (a Policy::serialize buffer, `count` floats).

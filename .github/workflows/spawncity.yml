@@ -5,7 +5,11 @@ name: SpawnCity
 # Retain the native ASan/UBSan matrix, browser tests and converter artifacts.
 on:
   push:
-    branches: [main, 'sc-*', 'spawncity-*']
+    branches: ['sc-*', 'spawncity-*']
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   # Before a merge only for the game itself. Everything else is checked against the game after its merge, on main: the
   # engine, the editor and the duck do not wait for it (Chris, 25.12.2026: "Es kann ja nachgelagert laufen"). A red run
   # on main holds back the game's own publishing (deploy, below), nothing else - and is repaired there.
@@ -13,15 +17,17 @@ on:
     paths:
       - 'kern/games/spawncity/**'
       - 'tools/cpp_to_blueprint.py'
-      - '.github/workflows/spawncity.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: spawncity-${{ github.ref }}
+  group: spawncity-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
+
+env:
+  KERN_SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   # The game's own suite, next to the engine's (each builds the engine for itself: side by side they
@@ -33,11 +39,13 @@ jobs:
   # job holds two or three of Game, ~25 min on 4 cores. The steps after the tests (the game's sources, the rules' C++)
   # go with 1/12 of pass 1.
   native-spawncity-build:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 120   # (the build alone passed 45 minutes on 4 cores with 158 Blueprints' tests: run 45610844512 was cut off)
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.KERN_SOURCE_SHA }}
           fetch-depth: 0   # (the differential tests build an older state of a source beside today's: tests/run_tests.sh reads it with git archive)
       - name: Build the SpawnCity tests (ASan/UBSan)
         env:
@@ -63,6 +71,8 @@ jobs:
     name: native-spawncity (pass ${{ matrix.pass }}, ${{ matrix.shard }}/12)
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.KERN_SOURCE_SHA }}
       - uses: actions/download-artifact@v4
         with:
           name: sc-tests-objects
@@ -78,12 +88,15 @@ jobs:
   # project alone - its App is the program Blueprint SpawnCity, every Blueprint as its class, no source of src/ - and the
   # game of the source fly the same flight by keys and the page's exports, line for line.
   spawncity-wege:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh)
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.KERN_SOURCE_SHA }}
       - name: Two ways (the project alone, the source), one flight
         run: CXX=clang++ CC=clang kern/games/spawncity/tests/wege/run.sh
 
@@ -91,22 +104,28 @@ jobs:
   # project as its classes, the source, every Blueprint in the interpreter (what an edited Blueprint gets today) - each
   # against the other within tests/tempo/grenzen.txt. Each step of the subset compiler lowers a limit there.
   spawncity-tempo:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
       KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh)
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.KERN_SOURCE_SHA }}
       - name: Three ways to a standing city, within their limits
         run: CHECK=1 CXX=clang++ CC=clang kern/games/spawncity/tests/tempo/run.sh
 
   spawncity:
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
       KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.KERN_SOURCE_SHA }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -165,13 +184,13 @@ jobs:
         if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
-          kern/games/spawncity/tools/site.sh . generated/spawncity-page "${GITHUB_SHA}"
+          kern/games/spawncity/tools/site.sh . generated/spawncity-page "${KERN_SOURCE_SHA}"
           SC_ROOT=generated/spawncity-page node kern/games/spawncity/tests/smoke.mjs generated/spawncity-shots
       - name: The addresses of the game on the page - no error in the console, no missing file
         if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: |
           set -euo pipefail
-          [ -d generated/spawncity-page ] || kern/games/spawncity/tools/site.sh . generated/spawncity-page "${GITHUB_SHA}"
+          [ -d generated/spawncity-page ] || kern/games/spawncity/tools/site.sh . generated/spawncity-page "${KERN_SOURCE_SHA}"
           SC_ROOT=generated/spawncity-page node kern/games/spawncity/tests/pages_check.mjs
       - uses: actions/upload-artifact@v4
         if: always()
@@ -186,7 +205,7 @@ jobs:
   # The engine's deploy (ci.yml) keeps these paths of the page as they stand; this job lays a new game over them, as a
   # commit on gh-pages (no rewritten history), in the one queue of the page's publishes.
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
     needs: [native-spawncity-build, native-spawncity, spawncity-wege, spawncity]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -196,6 +215,10 @@ jobs:
       group: pages
       cancel-in-progress: false
     steps:
+      - name: Check the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$KERN_SOURCE_SHA"
       - uses: actions/checkout@v4
         with:
           ref: gh-pages
@@ -208,10 +231,10 @@ jobs:
         run: |
           set -euo pipefail
           cd pages
-          bash ../built/kern/games/spawncity/tools/site.sh ../built . "${GITHUB_SHA}"
+          bash ../built/kern/games/spawncity/tools/site.sh ../built . "${KERN_SOURCE_SHA}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if git diff --cached --quiet; then echo "the game on the page is this one already"; exit 0; fi
-          git commit -q -m "SpawnCity: ${GITHUB_SHA}"
+          git commit -q -m "SpawnCity: ${KERN_SOURCE_SHA}"
           git push origin gh-pages

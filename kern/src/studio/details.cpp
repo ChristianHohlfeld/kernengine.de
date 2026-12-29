@@ -37,7 +37,7 @@ constexpr const char* kJoints[] = {"hinge", "Hinge (revolute)", "slider", "Slide
                                    "wheel", "Wheel (suspension)", "motor", "Motor", "parallel", "Parallel", "noCollision", "No collision (filter)", nullptr};
 constexpr const char* kActionProfiles[] = {"training", "As trained (scale 1, no filter)", "robot", "As the robot's daemon (scale 0.9, low-pass 0.5 / 0.7)", nullptr};
 constexpr const char* kPickupWatch[] = {"auto", "auto (on with Pollen's walking networks)", "on", "on", "off", "off", nullptr};
-constexpr const char* kRobots[] = {"hd1910-heavy", "The built Micro Duck (HD-1910 servos, heavy head)", "hd1910", "Micro Duck with Feetech HD-1910 servos", "xl330", "Pollen's Micro Duck (XL330 servos)", nullptr};
+constexpr const char* kRobots[] = {"hd1910-heavy", "The built Micro Duck (HD-1910 servos, 782 g)", "hd1910", "Micro Duck with Feetech HD-1910 servos", "xl330", "Pollen's Micro Duck (XL330 servos)", nullptr};
 constexpr const char* kNoChoices[] = {nullptr};   // (the networks a duck may be given: duck_networks)
 constexpr const char* kGaits[] = {"alpha", "Two networks: one walks, one gets up (alpha)", "velstand", "One network: walks, stands, gets up (velstand)", nullptr};
 constexpr const char* kModes[] = {"hovercar", "Hover car", "rolling", "Rolling ball", "character", "Character", "flyer", "Flyer", "vehicle", "Vehicle", "soldier", "Soldier (first person shooter)", "walker", "Walker (robot on its trained network)", nullptr};
@@ -640,15 +640,16 @@ json::Value Studio::duck_section(ActorId id) const {
     f.set("step", step);
     f.set("unit", unit);
     f.set("slider", true);
-    f.set("value", std::round(value / step) * step);
-    f.set("reset", std::round(reset / step) * step);
+    const f64 whole = std::round(1 / step);   // (a tenth is not a binary number: divided, -5.9 is -5.9)
+    f.set("value", std::round(value * whole) / whole);
+    f.set("reset", std::round(reset * whole) / whole);
     fields.push(std::move(f));
   };
   field("duck.mass", "Weight", kDuckMassMinG, kDuckMassMaxG, 1, "g", game::duck_build_mass(own) * 1000, game::duck_build_mass(robot) * 1000);
   field("duck.head", "Of it the head", kDuckHeadMinG, kDuckHeadMaxG, 1, "g", b.head * 1000, rb.head * 1000);
-  field("duck.headForward", "Forward", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_forward * 1000, robot.robot_head_forward * 1000,
+  field("duck.headForward", "Forward", -kDuckPlaceMm, kDuckPlaceMm, 0.1, "mm", own.robot_head_forward * 1000, robot.robot_head_forward * 1000,
         "The head's centre of mass (neck, head, beak)");
-  field("duck.headUp", "Up", -kDuckPlaceMm, kDuckPlaceMm, 0.5, "mm", own.robot_head_up * 1000, robot.robot_head_up * 1000);
+  field("duck.headUp", "Up", -kDuckPlaceMm, kDuckPlaceMm, 0.1, "mm", own.robot_head_up * 1000, robot.robot_head_up * 1000);
   json::Value where = json::Value::object();
   where.set("type", "info");
   where.set("group", "The whole duck, standing");
@@ -821,8 +822,8 @@ bool Studio::set_duck_property(const std::string& path, const json::Value& value
     };
     if (path == "duck.mass") own(k.robot_mass, kDuckMassMinG, kDuckMassMaxG, 1, game::duck_build_mass(robot));
     else if (path == "duck.head") own(k.robot_head, kDuckHeadMinG, kDuckHeadMaxG, 1, game::duck_balance(robot).head);
-    else if (path == "duck.headForward") own(k.robot_head_forward, -kDuckPlaceMm, kDuckPlaceMm, 0.5, robot.robot_head_forward);
-    else if (path == "duck.headUp") own(k.robot_head_up, -kDuckPlaceMm, kDuckPlaceMm, 0.5, robot.robot_head_up);
+    else if (path == "duck.headForward") own(k.robot_head_forward, -kDuckPlaceMm, kDuckPlaceMm, 0.1, robot.robot_head_forward);
+    else if (path == "duck.headUp") own(k.robot_head_up, -kDuckPlaceMm, kDuckPlaceMm, 0.1, robot.robot_head_up);
     else { error = "unknown duck setting " + path; return false; }
     // (what it is then must be a Micro Duck: a head it can carry, a trunk that keeps its board and battery)
     game::ServoProfile built;

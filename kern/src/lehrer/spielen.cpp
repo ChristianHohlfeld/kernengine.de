@@ -191,7 +191,7 @@ void PlayEnv::reset() {
     game::DuckVariation v;
     v.trunk_mass = rng_.uniform(0.95f, 1.05f);
     v.trunk_com = {rng_.uniform(-0.005f, 0.005f), rng_.uniform(-0.005f, 0.005f), rng_.uniform(-0.005f, 0.005f)};
-    v.head_com = {rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f)};
+    for (Vec3& c : v.head_com) c = {rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f), rng_.uniform(-0.003f, 0.003f)};
     game::vary_micro_duck(l, m.duck, v);
     const game::ServoProfile servo = game::xl330_profile();
     // (this robot's gears and battery, as DuckEnv draws them)

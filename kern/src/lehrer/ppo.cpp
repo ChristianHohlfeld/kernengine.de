@@ -144,9 +144,7 @@ bool Rollout::deserialize(const u8* data, std::size_t size) {
          last_critic.size() == static_cast<std::size_t>(envs) * static_cast<std::size_t>(critic);
 }
 
-void Collector::collect(std::vector<Env*>& envs, i32 steps, const Policy& policy, Rollout& out, const ParallelFor& parallel_in) {
-  const ParallelFor parallel = parallel_in ? parallel_in : thread_pool(1);
-  const auto t0 = std::chrono::steady_clock::now();
+void Collector::begin(std::vector<Env*>& envs, i32 steps, Rollout& out) {
   const i32 N = static_cast<i32>(envs.size()), T = steps;
   const i32 O = envs[0]->obs_size(), C = envs[0]->critic_size(), A = envs[0]->action_size();
   const std::size_t rows = static_cast<std::size_t>(N) * static_cast<std::size_t>(T);
@@ -167,41 +165,85 @@ void Collector::collect(std::vector<Env*>& envs, i32 steps, const Policy& policy
   }
   episode_return_.resize(static_cast<std::size_t>(N), 0.0f);
   episode_length_.resize(static_cast<std::size_t>(N), 0);
-  std::vector<std::vector<std::pair<f32, i32>>> finished(static_cast<std::size_t>(N));
-  // Each environment's steps run on one thread, one after the other (an episode is sequential).
-  parallel(N, [&](i32 i) {
-    Env& env = *envs[static_cast<std::size_t>(i)];
-    Rng& r = env_rng_[static_cast<std::size_t>(i)];
-    std::vector<f32> x(static_cast<std::size_t>(O)), mu(static_cast<std::size_t>(A));
-    for (i32 t = 0; t < T; ++t) {
-      const std::size_t row = static_cast<std::size_t>(t) * static_cast<std::size_t>(N) + static_cast<std::size_t>(i);
-      f32* o = out.observation.data() + row * static_cast<std::size_t>(O);
-      std::memcpy(o, env.observation(), sizeof(f32) * static_cast<std::size_t>(O));
-      std::memcpy(out.critic_obs.data() + row * static_cast<std::size_t>(C), env.critic(), sizeof(f32) * static_cast<std::size_t>(C));
-      policy.normalizer.apply(o, 1, x.data());
-      policy.actor.forward(x.data(), 1, mu.data());
-      f32* a = out.action.data() + row * static_cast<std::size_t>(A);
-      for (i32 j = 0; j < A; ++j) a[j] = mu[static_cast<std::size_t>(j)] + policy.stddev[static_cast<std::size_t>(j)] * r.normal();
-      const Env::Step st = env.step(a);
-      out.reward[row] = st.reward;
-      out.terminal[row] = st.terminal ? 1 : 0;
-      out.timeout[row] = st.timeout ? 1 : 0;
-      episode_return_[static_cast<std::size_t>(i)] += st.reward;
-      ++episode_length_[static_cast<std::size_t>(i)];
-      if (st.terminal || st.timeout) {
-        finished[static_cast<std::size_t>(i)].push_back({episode_return_[static_cast<std::size_t>(i)], episode_length_[static_cast<std::size_t>(i)]});
-        episode_return_[static_cast<std::size_t>(i)] = 0;
-        episode_length_[static_cast<std::size_t>(i)] = 0;
-        env.reset();
-      }
-    }
-    std::memcpy(out.last_critic.data() + static_cast<std::size_t>(i) * C, env.critic(), sizeof(f32) * static_cast<std::size_t>(C));
-  });
-  for (const auto& f : finished)
+  finished_.assign(static_cast<std::size_t>(N), {});
+  out.mean.clear();
+  out.logp.clear();
+  out.value.clear();
+}
+
+// Environment i's transition into row `row`: its action drawn about `mean` from its own stream.
+void Collector::step(Env& env, std::size_t i, std::size_t row, const f32* mean, const std::vector<f32>& stddev, Rollout& out) {
+  const std::size_t O = static_cast<std::size_t>(out.obs), C = static_cast<std::size_t>(out.critic), A = static_cast<std::size_t>(out.actions);
+  std::memcpy(out.observation.data() + row * O, env.observation(), sizeof(f32) * O);
+  std::memcpy(out.critic_obs.data() + row * C, env.critic(), sizeof(f32) * C);
+  f32* a = out.action.data() + row * A;
+  for (std::size_t j = 0; j < A; ++j) a[j] = mean[j] + stddev[j] * env_rng_[i].normal();
+  const Env::Step st = env.step(a);
+  out.reward[row] = st.reward;
+  out.terminal[row] = st.terminal ? 1 : 0;
+  out.timeout[row] = st.timeout ? 1 : 0;
+  episode_return_[i] += st.reward;
+  ++episode_length_[i];
+  if (st.terminal || st.timeout) {
+    finished_[i].push_back({episode_return_[i], episode_length_[i]});
+    episode_return_[i] = 0;
+    episode_length_[i] = 0;
+    env.reset();
+  }
+}
+
+static f32 log_probability(const f32* action, const f32* mean, const std::vector<f32>& stddev) {
+  f32 logp = 0;
+  for (std::size_t j = 0; j < stddev.size(); ++j) {
+    const f32 sd = stddev[j], d = action[j] - mean[j];
+    logp += -0.5f * d * d / (sd * sd) - kern::dm::log(sd) - 0.5f * kLog2Pi;
+  }
+  return logp;
+}
+
+void Collector::act(std::vector<Env*>& envs, i32 t, const Policy& policy, const Mlp& critic, const Normalizer& critic_normalizer, Rollout& out) {
+  const std::size_t N = envs.size(), rows = static_cast<std::size_t>(out.envs) * static_cast<std::size_t>(out.steps), A = static_cast<std::size_t>(out.actions);
+  out.mean.resize(rows * A);
+  out.logp.resize(rows);
+  out.value.resize(rows);
+  std::vector<f32> x(static_cast<std::size_t>(out.obs)), xc(static_cast<std::size_t>(out.critic));
+  for (std::size_t i = 0; i < N; ++i) {
+    const std::size_t row = static_cast<std::size_t>(t) * N + i;
+    policy.normalizer.apply(envs[i]->observation(), 1, x.data());
+    policy.actor.forward(x.data(), 1, out.mean.data() + row * A);
+    critic_normalizer.apply(envs[i]->critic(), 1, xc.data());
+    critic.forward(xc.data(), 1, out.value.data() + row);
+    step(*envs[i], i, row, out.mean.data() + row * A, policy.stddev, out);
+    out.logp[row] = log_probability(out.action.data() + row * A, out.mean.data() + row * A, policy.stddev);
+  }
+}
+
+void Collector::end(std::vector<Env*>& envs, Rollout& out) {
+  const std::size_t C = static_cast<std::size_t>(out.critic);
+  for (std::size_t i = 0; i < envs.size(); ++i) std::memcpy(out.last_critic.data() + i * C, envs[i]->critic(), sizeof(f32) * C);
+  for (const auto& f : finished_)
     for (const auto& [ret, len] : f) {
       out.episode_returns.push_back(ret);
       out.episode_lengths.push_back(len);
     }
+}
+
+void Collector::collect(std::vector<Env*>& envs, i32 steps, const Policy& policy, Rollout& out, const ParallelFor& parallel_in) {
+  const ParallelFor parallel = parallel_in ? parallel_in : thread_pool(1);
+  const auto t0 = std::chrono::steady_clock::now();
+  begin(envs, steps, out);
+  const i32 N = static_cast<i32>(envs.size());
+  // Each environment's steps run on one thread, one after the other (an episode is sequential).
+  parallel(N, [&](i32 i) {
+    Env& env = *envs[static_cast<std::size_t>(i)];
+    std::vector<f32> x(static_cast<std::size_t>(out.obs)), mu(static_cast<std::size_t>(out.actions));
+    for (i32 t = 0; t < steps; ++t) {
+      policy.normalizer.apply(env.observation(), 1, x.data());
+      policy.actor.forward(x.data(), 1, mu.data());
+      step(env, static_cast<std::size_t>(i), static_cast<std::size_t>(t) * static_cast<std::size_t>(N) + static_cast<std::size_t>(i), mu.data(), policy.stddev, out);
+    }
+  });
+  end(envs, out);
   out.seconds = seconds_since(t0);
 }
 
@@ -250,8 +292,43 @@ Ppo::Ppo(const PpoConfig& config, i32 obs_size, i32 critic_size, i32 action_size
 
 IterationStats Ppo::iterate(std::vector<Env*>& envs, const ParallelFor& parallel) {
   if (parallel) parallel_ = parallel;
-  collector_.collect(envs, cfg_.steps_per_env, policy_, local_, parallel);
+  // One group of all of them, its environments one after the other: a pool runs groups (Backend).
+  std::vector<Rollout> out;
+  collect_in_step({{&collector_, &envs}}, cfg_.steps_per_env, thread_pool(1), out);
+  local_ = std::move(out.front());
   return learn({&local_});
+}
+
+void Ppo::collect_in_step(const std::vector<Group>& groups, i32 steps, const ParallelFor& parallel, std::vector<Rollout>& out) {
+  const auto t0 = std::chrono::steady_clock::now();
+  const i32 n = static_cast<i32>(groups.size());
+  out.resize(groups.size());
+  std::vector<std::size_t> first(groups.size() + 1, 0);   // each group's first environment
+  for (std::size_t g = 0; g < groups.size(); ++g) {
+    groups[g].collector->begin(*groups[g].envs, steps, out[g]);
+    first[g + 1] = first[g] + groups[g].envs->size();
+  }
+  const std::size_t N = first.back(), O = static_cast<std::size_t>(obs_), C = static_cast<std::size_t>(crit_);
+  std::vector<f32> seen(N * O), known(N * C);
+  for (i32 t = 0; t < steps; ++t) {
+    parallel(n, [&](i32 g) {
+      const Group& group = groups[static_cast<std::size_t>(g)];
+      group.collector->act(*group.envs, t, policy_, critic_, critic_norm_, out[static_cast<std::size_t>(g)]);
+      std::size_t row = first[static_cast<std::size_t>(g)];
+      for (const Env* e : *group.envs) {   // (an episode that ended has begun anew: its first observation, as rsl_rl gets it)
+        std::memcpy(seen.data() + row * O, e->observation(), sizeof(f32) * O);
+        std::memcpy(known.data() + row * C, e->critic(), sizeof(f32) * C);
+        ++row;
+      }
+    });
+    if (!cfg_.freeze_actor_normalizer) policy_.normalizer.update(seen.data(), static_cast<i32>(N));
+    critic_norm_.update(known.data(), static_cast<i32>(N));
+  }
+  const f64 seconds = seconds_since(t0);
+  for (std::size_t g = 0; g < groups.size(); ++g) {
+    groups[g].collector->end(*groups[g].envs, out[g]);
+    out[g].seconds = seconds;
+  }
 }
 
 IterationStats Ppo::learn(const std::vector<const Rollout*>& rollouts) {
@@ -317,9 +394,23 @@ IterationStats Ppo::learn(const std::vector<const Rollout*>& rollouts) {
     for (f32 v : reward_) sum += v;
     stats.mean_reward = static_cast<f32>(sum / static_cast<f64>(rows));
   }
-  // What the actions were drawn from: their means and log-probabilities, and the values, by the normalisers they were
-  // collected with - not by ones that have seen these observations already (rsl_rl keeps them as it acts, PPO.act).
-  {
+  // What the actions were drawn from: their means and log-probabilities, and the values. Collected in step with this
+  // learner the rollouts have them, as rsl_rl keeps them as it acts (PPO.act), and the normalisers have learned already.
+  bool in_step = true;
+  for (const Rollout* r : rollouts) in_step = in_step && r->value.size() == r->reward.size() && r->logp.size() == r->reward.size() && r->mean.size() == r->action.size();
+  if (in_step) {
+    std::size_t dst = 0;
+    for (i32 t = 0; t < T; ++t)
+      for (const Rollout* r : rollouts) {
+        const std::size_t n = static_cast<std::size_t>(r->envs), src = static_cast<std::size_t>(t) * n, A = static_cast<std::size_t>(act_);
+        std::copy_n(r->mean.data() + src * A, n * A, mu_buf_.data() + dst * A);
+        std::copy_n(r->logp.data() + src, n, logp_buf_.data() + dst);
+        std::copy_n(r->value.data() + src, n, value_buf_.data() + dst);
+        dst += n;
+      }
+  } else {
+    // Collected elsewhere: worked out here, by the normalisers they were collected with - not by ones that have seen
+    // these observations already.
 #ifdef KERN_LEHRER_HIP
     // Independent rows: keep their arithmetic order but submit larger batches
     // concurrently to the HIP streams. Bound host workers and scratch memory.
@@ -342,22 +433,20 @@ IterationStats Ppo::learn(const std::vector<const Rollout*>& rollouts) {
       policy_.actor.forward(xo.data(), n, mu_buf_.data() + s * A);
       critic_.forward(xcr.data(), n, value_buf_.data() + s);
       for (i32 k = 0; k < n; ++k) {
-        f32 logp = 0;
-        for (i32 j = 0; j < A; ++j) {
-          const f32 sd = policy_.stddev[static_cast<std::size_t>(j)], d = act_buf_[(s + static_cast<std::size_t>(k)) * A + j] - mu_buf_[(s + static_cast<std::size_t>(k)) * A + j];
-          logp += -0.5f * d * d / (sd * sd) - kern::dm::log(sd) - 0.5f * kLog2Pi;
-        }
-        logp_buf_[s + static_cast<std::size_t>(k)] = logp;
+        const std::size_t row = s + static_cast<std::size_t>(k);
+        logp_buf_[row] = log_probability(act_buf_.data() + row * A, mu_buf_.data() + row * A, policy_.stddev);
       }
     }
 #ifdef KERN_LEHRER_HIP
     });
 #endif
   }
-  // Then the normalisers learn from what was observed (rsl_rl updates them step by step while collecting; collectors
-  // elsewhere keep the policy fixed for a rollout, so the learner does it here, at once).
-  if (!cfg_.freeze_actor_normalizer) policy_.normalizer.update(obs_buf_.data(), static_cast<i32>(rows));
-  critic_norm_.update(crit_buf_.data(), static_cast<i32>(rows));
+  // Collectors elsewhere (the browser's workers) keep the policy fixed for a rollout: the normalisers learn from what
+  // was observed here, at once.
+  if (!in_step) {
+    if (!cfg_.freeze_actor_normalizer) policy_.normalizer.update(obs_buf_.data(), static_cast<i32>(rows));
+    critic_norm_.update(crit_buf_.data(), static_cast<i32>(rows));
+  }
   // GAE (lambda) per environment; a time-out is bootstrapped with the value where it stood (rsl_rl).
   {
     std::vector<f32> last(static_cast<std::size_t>(N)), xc(last_crit_.size());

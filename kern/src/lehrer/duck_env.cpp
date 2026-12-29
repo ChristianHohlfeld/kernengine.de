@@ -66,7 +66,7 @@ struct DuckEnv::Impl {
 
 i32 world_capacity() { return B3_MAX_WORLDS; }
 
-DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std::make_unique<Impl>()), task_(std::move(task)), rng_(seed) {
+DuckEnv::DuckEnv(std::unique_ptr<Task> task, u64 seed, i32 substeps) : impl_(std::make_unique<Impl>()), task_(std::move(task)), rng_(seed), robot_seed_(Rng(seed ^ 0xD1B54A32D192ED03ull).next()) {
   for (int play = 0; play < 2; ++play) {
     game::Level& l = play ? impl_->base_play : impl_->base;
     l.name = "Training";
@@ -122,7 +122,6 @@ void DuckEnv::reset() {
     if (s.roll != 0) note_varied("start_roll");
     if (s.pitch != 0) note_varied("start_pitch");
     if (s.dz != 0) note_varied("start_height");
-    if (s.foot_friction != 1) note_varied("sole_friction");
     if (l.actors.size() != actors) note_varied("scene");
     for (const std::string& t : task_->reward_terms()) ledger()->declared.insert(ledger()->task + "/" + t);
   }
@@ -134,11 +133,16 @@ void DuckEnv::reset() {
     game::pose_micro_duck(l, duck_, s.joints);
   }
   trunk->transform.position.z += s.dz * game::kWalkerScale;
-  for (game::Actor& a : l.actors)
-    for (game::ColliderComponent& c : a.colliders)
-      if (c.impact_sound == "builtin:plastic_step") c.friction *= s.foot_friction;  // the soles
   const Task::Noise& n = task_->noise;
+  // The robot itself: from a stream of its own, begun anew at every reset - the same draws every episode - or, for a
+  // task that has a new robot each time, from this episode's. (A resumed training has the same: it is this duck's seed.)
+  Rng robot(task_->one_robot() ? robot_seed_ : rng_.next());
   if (task_->randomize) {
+    const f32 sole = robot.uniform(n.sole_min, n.sole_max);
+    if (n.sole_max > n.sole_min) note_varied("sole_friction");
+    for (game::Actor& a : l.actors)
+      for (game::ColliderComponent& c : a.colliders)
+        if (c.impact_sound == "builtin:plastic_step") c.friction *= sole;
     // What this robot weighs, built with its servos: weighed, or drawn from what it may weigh
     // (ServoProfile::robot_mass). The trunk's share first: the variation below scales the built trunk.
     f32 robot_mass = servo.robot_mass;
@@ -169,9 +173,10 @@ void DuckEnv::reset() {
     if (n.mass_max > n.mass_min) note_varied("trunk_mass");
     if (n.com > 0) note_varied("trunk_com");
     if (n.head_com > 0) note_varied("head_com");
-    v.trunk_mass = rng_.uniform(n.mass_min, n.mass_max);
+    // (mjlab's pseudo_inertia: e^(2 alpha) on mass and inertia, alpha uniform - even in the factor's logarithm)
+    v.trunk_mass = kern::dm::exp(robot.uniform(kern::dm::log(n.mass_min), kern::dm::log(n.mass_max)));
     v.trunk_com = {rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com), rng_.uniform(-n.com, n.com)};
-    v.head_com = {rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com)};
+    for (Vec3& c : v.head_com) c = {rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com), rng_.uniform(-n.head_com, n.head_com)};
     game::vary_micro_duck(l, duck_, v);
     // Each servo its own (they differ from unit to unit), the bus one delay.
     auto spread = [&](f32 value, f32 rel, const char* name) {
@@ -186,8 +191,8 @@ void DuckEnv::reset() {
                                                                                    : spread(servo.friction_scale, servo.spread_friction, "gear_friction");
     if (servo.voltage_max > servo.voltage_min) note_varied("battery_voltage");
     if (servo.voltage_drop_max > servo.voltage_drop_min) note_varied("battery_sag");
-    const f32 voltage = servo.voltage_max > servo.voltage_min ? rng_.uniform(servo.voltage_min, servo.voltage_max) : servo.voltage;
-    const f32 voltage_drop = servo.voltage_drop_max > servo.voltage_drop_min ? rng_.uniform(servo.voltage_drop_min, servo.voltage_drop_max) : servo.voltage_drop;
+    const f32 voltage = servo.voltage_max > servo.voltage_min ? robot.uniform(servo.voltage_min, servo.voltage_max) : servo.voltage;
+    const f32 voltage_drop = servo.voltage_drop_max > servo.voltage_drop_min ? robot.uniform(servo.voltage_drop_min, servo.voltage_drop_max) : servo.voltage_drop;
     for (i32 link = 1; link <= kActions + 1; ++link) {
       game::ServoProfile p = servo;
       p.stiffness = spread(servo.stiffness, servo.spread_stiffness, "servo_stiffness");
@@ -230,14 +235,17 @@ void DuckEnv::reset() {
   return_ = 0;
   std::memset(previous_action_, 0, sizeof previous_action_);
   std::memset(last_action_, 0, sizeof last_action_);
-  imu_lag_ = imu_lag_left_ = 0;
+  for (i32 g = 0; g < 2; ++g) {
+    imu_lag_[g] = 0;
+    imu_phase_[g] = static_cast<i32>(rng_.next() % static_cast<u64>(max_of(1, n.imu_lag_period)));
+  }
   sensor_lag_ = 0;
   if (const i32 most = static_cast<i32>(std::lround(servo.sensor_delay_max / kControlDt)); task_->randomize && most > 0) {
     note_varied("sensor_delay");
     sensor_lag_ = static_cast<i32>(rng_.next() % static_cast<u64>(most + 1));
   }
   if (task_->randomize && n.encoder_bias > 0) note_varied("encoder_bias");
-  for (f32& b : bias_) b = task_->randomize ? rng_.uniform(-n.encoder_bias, n.encoder_bias) : 0.0f;
+  for (f32& b : bias_) b = task_->randomize ? robot.uniform(-n.encoder_bias, n.encoder_bias) : 0.0f;
   // Both halves of a zero that is off, as in Pollen's training (mjlab 1.3.0): the joint reads it (observe: joint_pos +
   // encoder_bias), and it goes to what it is told less that (actions.py JointPositionAction: target - encoder_bias).
   w.set_walker_encoder_bias(duck_, bias_);
@@ -245,8 +253,8 @@ void DuckEnv::reset() {
   imu_mount_ = Quat{};
   if (task_->randomize && n.imu_mount > 0) {
     note_varied("imu_mount");
-    const f32 z = rng_.uniform(-1.0f, 1.0f), phi = rng_.uniform(0.0f, 6.28318531f), r = std::sqrt(max_of(0.0f, 1 - z * z));
-    const f32 half = 0.5f * rng_.uniform(0.0f, n.imu_mount) * 0.0174532925f;
+    const f32 z = robot.uniform(-1.0f, 1.0f), phi = robot.uniform(0.0f, 6.28318531f), r = std::sqrt(max_of(0.0f, 1 - z * z));
+    const f32 half = 0.5f * robot.uniform(0.0f, n.imu_mount) * 0.0174532925f;
     const f32 sn = kern::dm::sin(half);
     imu_mount_ = Quat{r * kern::dm::cos(phi) * sn, r * kern::dm::sin(phi) * sn, z * sn, kern::dm::cos(half)};
   }
@@ -260,29 +268,35 @@ void DuckEnv::observe() {
   w.walker_observation(duck_, obs_.data());
   task_->command(obs_.data(), step_);
   task_->augment_observation(obs_.data(), probe_);
-  // The critic sees the clean state; the actor what the robot's sensors give (noise, bias).
+  // The critic sees the clean state, now; the actor what the robot's sensors give (noise, bias, lateness - the joints'
+  // speeds one tick old: walker_observation; Pollen's recipes delay the actor's term alone).
   std::memcpy(critic_.data(), obs_.data(), sizeof(f32) * kObs);
+  for (i32 j = 0; j < kActions; ++j) critic_[static_cast<std::size_t>(20 + j)] = probe_.joint_speed[j];
   if (task_->privileged()) task_->privileged(probe_, critic_.data() + kObs);
   task_->before_action(critic_.data(), probe_, step_);
   if (task_->randomize) {
     const Task::Noise& n = task_->noise;
-    // The IMU's latency: this tick's reading or the last one (re-drawn every imu_lag_period ticks).
-    if (--imu_lag_left_ <= 0) {
-      if (n.imu_lag > 0) note_varied("imu_lag");
-      imu_lag_ = n.imu_lag > 0 ? static_cast<i32>(rng_.next() % static_cast<u64>(n.imu_lag + 1)) : 0;
-      imu_lag_left_ = max_of(1, n.imu_lag_period);
-    }
     // The IMU reads the trunk's turning and gravity in its own, slightly turned frame.
     const Quat to_imu{-imu_mount_.x, -imu_mount_.y, -imu_mount_.z, imu_mount_.w};
     const Vec3 gyro = to_imu.rotate({obs_[0], obs_[1], obs_[2]}), gravity = to_imu.rotate({obs_[3], obs_[4], obs_[5]});
     obs_[0] = gyro.x; obs_[1] = gyro.y; obs_[2] = gyro.z;
     obs_[3] = gravity.x; obs_[4] = gravity.y; obs_[5] = gravity.z;
+    for (i32 i = 0; i < 3; ++i) obs_[static_cast<std::size_t>(i)] += rng_.uniform(-n.gyro, n.gyro);
+    for (i32 i = 3; i < 6; ++i) obs_[static_cast<std::size_t>(i)] += rng_.uniform(-n.gravity, n.gravity);
+    // What was read, as late as it comes: this tick's reading or an earlier one, with the noise it was read with.
     f32 now[6];
     std::memcpy(now, obs_.data(), sizeof now);
     // (the readings of the last imu_lag ticks, each at its tick's place: as late as drawn, or as far back as there are)
     const std::size_t kept = static_cast<std::size_t>(max_of(1, n.imu_lag));
     if (imu_.size() != kept) imu_.assign(kept, {});
-    if (const i32 late = min_of(imu_lag_, step_); late > 0) std::memcpy(obs_.data(), imu_[static_cast<std::size_t>(step_ - late) % kept].data(), sizeof now);
+    for (std::size_t g = 0; g < 2; ++g) {
+      if (n.imu_lag > 0 && (step_ + imu_phase_[g]) % max_of(1, n.imu_lag_period) == 0) {
+        note_varied("imu_lag");
+        imu_lag_[g] = static_cast<i32>(rng_.next() % static_cast<u64>(n.imu_lag + 1));
+      }
+      if (const i32 late = min_of(imu_lag_[g], step_); late > 0)
+        std::memcpy(obs_.data() + 3 * g, imu_[static_cast<std::size_t>(step_ - late) % kept].data() + 3 * g, 3 * sizeof(f32));
+    }
     std::memcpy(imu_[static_cast<std::size_t>(step_) % kept].data(), now, sizeof now);
     if (ledger()) {
       if (n.gyro > 0) note_varied("gyro_noise");
@@ -290,8 +304,6 @@ void DuckEnv::observe() {
       if (n.joint_pos > 0) note_varied("joint_pos_noise");
       if (n.joint_vel > 0) note_varied("joint_vel_noise");
     }
-    for (i32 i = 0; i < 3; ++i) obs_[static_cast<std::size_t>(i)] += rng_.uniform(-n.gyro, n.gyro);
-    for (i32 i = 3; i < 6; ++i) obs_[static_cast<std::size_t>(i)] += rng_.uniform(-n.gravity, n.gravity);
     for (i32 j = 0; j < kActions; ++j) {
       obs_[static_cast<std::size_t>(6 + j)] += bias_[j] + rng_.uniform(-n.joint_pos, n.joint_pos);
       obs_[static_cast<std::size_t>(20 + j)] += rng_.uniform(-n.joint_vel, n.joint_vel);

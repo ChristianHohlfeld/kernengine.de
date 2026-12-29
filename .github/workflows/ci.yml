@@ -1,14 +1,6 @@
 name: CI
-
-# Engine CI: build and test Kern independently of SpawnCity (spawncity.yml).
-# Publish only after all engine checks succeed. Manual probe/beleg calls stay here.
-#   native  unit tests with ASan / UBSan
-#   build   Kern Studio + example games (parallel ThinLTO; nothing kept between runs - each job builds anew)
-#   e2e     the browser test against the built Studio
-#   input   the browser test of the input of every host (the reader's contract, the example
-#           games)
-#   deploy  main only: publishes the site to the gh-pages branch
-#           https://kernengine.de/ (custom domain via the CNAME file)
+# Commit gate for development and training. A successful main push starts
+# ci-nachlauf.yml in a separate run. Keep manual converter probes isolated.
 on:
   push:
     branches: [main]
@@ -26,7 +18,7 @@ on:
         default: ""
 
 permissions:
-  contents: write
+  contents: read
 
 # A newer push to a pull request makes its older run moot; on main every push runs to the end, so
 # every green main state is published (a run takes ~17 min and main gets pushes more often).
@@ -113,23 +105,6 @@ jobs:
           KERN_JOBS: 4
         run: CXX=clang++ CC=clang kern/games/spawncity/tests/run_tests.sh
 
-  # The converter's small cases (tools/converter_cases): forms of the game's C++ and what their Blueprint text must say.
-  converter-cases:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45   # (the cases of the numbers build their comparison tests with the engine)
-    steps:
-      - uses: actions/checkout@v4
-      - name: Converter cases
-        run: CLANGXX=clang++ tools/converter_cases/run.sh
-      # What the engine writes from its own headers (nodes, calls, libraries) is in the repository as it
-      # would be written now: a header changed without them breaks every project built as classes.
-      - name: The engine's generated tables are current
-        run: |
-          python3 tools/engine_api.py
-          python3 tools/engine_api.py --libraries
-          git diff --exit-code -- kern/src kern/include kern/tests
-
   native:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     runs-on: ubuntu-24.04
@@ -137,20 +112,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Native unit tests (ASan/UBSan)
-        run: CXX=g++ CC=gcc kern/tests/run.sh
-
-  # (beside the unit tests, not after them: on a slow runner the two together were cut off at 60 minutes - 28.12.2026)
-  robotd:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      # The real duck's daemon (docs/roboter.md) on the replica's HD-1910 simulator: Studio served, every operation over the WebSocket.
-      - name: kern_robotd on the virtual duck
-        run: |
-          dpkg -s libssl-dev >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q libssl-dev; }
-          python3 kern/tests/robot_daemon_test.py
+        # (the Blueprints compiled as C++, 20 of its 32 minutes: ci-nachlauf.yml, and blueprints-nativ.yml before a merge that touches them)
+        run: KERN_TEST_PART=engine KERN_TEST_PARALLEL=1 CXX=g++ CC=gcc kern/tests/run.sh
 
   # The engine's native build on a minimal project of its own (kern/tools/build_native.sh, kern/docs/app.md 7.).
   native-build:
@@ -177,57 +140,10 @@ jobs:
       - name: Complete native checkpoint and exact continuation
         run: python3 kern/tests/lehrer_native_checkpoint_test.py build-mac/kern_lehrer
 
-  # The trainer's id (kern/docs/lehrer-mag.md, "Die Kennung des Trainers") is sharp: a change to the
-  # physics, a reward, the randomisation or the learner changes it; a renamed variable, a comment, a
-  # tool beside the training do not. Each change built in a copy of this commit.
-  kennung:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - name: The trainer's id is sharp
-        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/kennung_test.sh "$RUNNER_TEMP/kennung"
-
-  # The scale is a unit system (kern/docs/walker.md "Skala"): the Micro Duck built at 1x, 4x and 16x
-  # is the same robot in other units. The whole reference run - the model, the motor bench, every
-  # joint and the trunk in every tick of standing, walking, turning and skating, the sole benches -
-  # must be the same bit for bit.
-  skala:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the Lehrer at scale 1, 4 and 16
-        run: |
-          for s in 1 4 16; do
-            KERN_WALKER_SCALE=$s KERN_NATIVE=0 CXX=clang++ CC=clang kern/tools/lehrer.sh "$RUNNER_TEMP/lehrer$s"
-          done
-      - name: Every duck of a training has a world, however many
-        run: kern/tests/lehrer_viele_enten_test.sh "$RUNNER_TEMP/lehrer4/kern_lehrer"
-      - name: The reference run at each scale
-        run: |
-          pids=()
-          for s in 1 4 16; do
-            "$RUNNER_TEMP/lehrer$s/kern_lehrer" --referenz "$RUNNER_TEMP/ist$s.json" --policies kern/third_party/microduck > /dev/null &
-            pids+=($!)
-          done
-          for p in "${pids[@]}"; do wait "$p"; done
-      - name: Bit for bit the same
-        run: |
-          set +e
-          python3 -I tools/referenz/skala.py "$RUNNER_TEMP/ist4.json" "$RUNNER_TEMP/ist1.json" "$RUNNER_TEMP/ist16.json" --bericht "$RUNNER_TEMP/skala.md"
-          status=$?
-          cat "$RUNNER_TEMP/skala.md" >> "$GITHUB_STEP_SUMMARY"
-          exit $status
-
   build:
     if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 75   # (measured 13.12.2026 on a slow runner: 43 min in three steps - mag's update test 22, the trainer's id 7, the Studio 14 - and cut off at 45; a usual run takes 26 to 31)
-    env:
-      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -239,6 +155,9 @@ jobs:
       - name: Lehrer remote transport and MAG lease (mock trainer)
         run: |
           python3 kern/tests/lehrer_remote_test.py
+          python3 -I kern/tests/pollen_pruefen_test.py
+          python3 kern/tests/mag_netz_test.py
+          python3 -I kern/tools/pollen_pruefen.py   # (mag's standing order: Pollen's recipe on the robot as it was weighed)
           node kern/tests/lehrer_remote_test.mjs
           bash -n kern/tools/lehrer.sh
       - name: mag's protection (docs/lehrer-mag.md, Schutz) - the gate on the states of 11./12.12.2026, the OOM protection, the WLAN driver's guard
@@ -259,419 +178,40 @@ jobs:
           { echo "Trainer's id: \`$id\`"; echo; echo '```'; cut -c1-160 "$RUNNER_TEMP/kennung.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: A robot's profile is the robot the trainer computes with (kern/tests/lehrer_profil_test.py)
         run: python3 kern/tests/lehrer_profil_test.py "$RUNNER_TEMP/lehrer/kern_lehrer"
+      - name: Save the verified trainer identity for this main build
+        if: github.event_name == 'push'
+        run: printf '%s\n' "$KERN_TRAINER_ID" > trainer-id.txt
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: trainer-id
+          path: trainer-id.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  lehrer-wasm:
+    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install wasi-sdk 25
         run: |
           set -euo pipefail
           mkdir -p /home/runner/wasi-sdk
           curl -fsSL --retry 3 -o /tmp/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz
           tar xzf /tmp/wasi-sdk.tar.gz -C /home/runner/wasi-sdk --strip-components=1
-      - name: Build Kern Studio and the example games
-        shell: bash
-        run: |
-          build() {
-            export WASI_SDK=/home/runner/wasi-sdk
-            test -x "$WASI_SDK/bin/clang++"  # the toolchain is really there
-            tools/build_studio.sh
-            kern/build.sh --app kern/examples/hello/hello.wasm kern/examples/hello/hello.cpp
-            kern/build.sh --app kern/examples/orbrun/orbrun.wasm kern/examples/orbrun/orbrun.cpp
-            kern/build.sh --lehrer generated/kern_lehrer.wasm
-            # The native export: a level as a game with its Blueprints compiled in as C++ classes
-            # (the browser test plays it: kern/tests/e2e/export_e2e.mjs).
-            tools/export_game.sh kern/tests/e2e/native_export.klevel generated/native_export.html
-            for f in kern/web/kern.mjs kern/web/app.mjs kern/web/jobs.mjs kern/web/studio/*.mjs tools/net_relay.mjs tools/export_game.mjs; do node --check "$f"; done
-            python3 -I tools/kern_notices.py --check
-            # The duck's networks exist once (kern/third_party/microduck, kern/policies): README, manifest and built-in copies agree
-            python3 -I tools/microduck_netze.py --check
-          }
-          # Keep the build outside an if/! condition: Bash disables errexit in tested functions.
-          set -euo pipefail
-          build 2>&1 | tee /tmp/build.log
+      - name: Build only the trainer for WebAssembly
+        run: WASI_SDK=/home/runner/wasi-sdk kern/build.sh --lehrer generated/kern_lehrer.wasm
       - name: Lehrer in WebAssembly (one PPO iteration through the workers' C ABI)
         run: node kern/tests/lehrer_wasm_test.mjs generated/kern_lehrer.wasm
-      - name: Logic JIT (graphs compiled to WebAssembly must match the interpreter)
-        run: |
-          set -euo pipefail
-          export WASI_SDK=/home/runner/wasi-sdk
-          kern/build.sh /tmp/logic_test.wasm kern/tests/logic_wasm_test.cpp -Ikern/tests
-          node kern/tests/logic_wasm_test.mjs /tmp/logic_test.wasm
-      - name: Mathematics of the standard library is the engine's in WebAssembly (math_names.h)
-        run: |
-          set -euo pipefail
-          export WASI_SDK=/home/runner/wasi-sdk
-          kern/build.sh /tmp/math_names_test.wasm kern/tests/math_names_wasm_test.cpp -Ikern/tests
-          node kern/tests/math_names_wasm_test.mjs /tmp/math_names_test.wasm
-      - name: Assemble the site
-        run: |
-          set -euo pipefail
-          mkdir -p _site/editor _site/generated _site/kern/web/studio _site/kern/examples
-          # The landing page, Impressum and Datenschutz; self-hosted fonts when site/fonts exists.
-          cp site/*.html _site/
-          if [ -d site/fonts ]; then cp -r site/fonts _site/; fi
-          cp -r site/img _site/  # the landing page's pictures (book cover, screenshots, author)
-          cp LICENSE _site/LICENSE.txt && cp kern/LICENSES.md _site/LICENSES.txt
-          if [ -f LICENSING.md ]; then cp LICENSING.md _site/LICENSING.txt; fi
-          # The editor as an installable app: build SHA as the page's first comment, build.json for
-          # the update check, the manifest, the service worker and the icons (site/editor).
-          { echo "<!--BUILD_SHA:${GITHUB_SHA}-->"; cat generated/studio.html; } > _site/editor/index.html
-          # (trainer, mag: what mag follows by itself - kern/tools/mag-lehrer-update.sh)
-          # (version, date: which Kern it is for people - the Roboter panel shows them -, the same as in kern_robotd)
-          read -r build_sha build_version build_date <<< "$(kern/tools/build_version.sh)"
-          [ "$build_sha" = "$GITHUB_SHA" ] && [ "$build_version" -gt 0 ] || { echo "::error::no version for this build: $build_sha $build_version $build_date"; exit 1; }
-          printf '{"sha":"%s","version":%s,"date":"%s","trainer":"%s","mag":"%s"}\n' "${GITHUB_SHA}" "$build_version" "$build_date" "$KERN_TRAINER_ID" "$(kern/tools/trainer_id.sh --mag)" > _site/editor/build.json
-          cp -r site/editor/. _site/editor/
-          # The Micro Duck's policy set (Apache-2.0): the editor loads the moves it needs from here.
-          mkdir -p _site/editor/microduck && cp kern/third_party/microduck/*.onnx kern/third_party/microduck/manifest.json _site/editor/microduck/
-          # the duck's daemon: its installer and service (docs/roboter.md); the arm64 build joins in deploy
-          mkdir -p _site/robot && cp kern/tools/install_robotd.sh _site/robot/install.sh && cp kern/tools/kern-robotd.service kern/tools/kern-duck _site/robot/
-          # Kern's own trained networks (docs/lehrer.md): the jump.
-          mkdir -p _site/editor/policies && cp kern/policies/*.onnx _site/editor/policies/
-          # SpawnCity's project with its level: the editor opens it from kernengine.de/editor/?project=spawncity (docs/studio.md)
-          mkdir -p _site/editor/projects/spawncity && cp kern/games/spawncity/level/spawncity.kproject kern/games/spawncity/level/spawncity.klevel _site/editor/projects/spawncity/
-          # (and its Blueprints as their C++ classes, the module the editor loads when it opens the project - tools/build_studio.sh)
-          cp generated/spawncity.classes.wasm _site/editor/projects/spawncity/ && cp generated/spawncity.classes.wasm _site/generated/
-          cp generated/kern_studio.wasm _site/generated/
-          # (the Blueprints of the built-in levels as their classes: the editor loads them when it starts)
-          cp generated/templates.classes.wasm _site/generated/
-          # The compiler of the classes of a changed Blueprint (tools/build_compiler.sh): the editor finds it at
-          # ../generated/compiler/ - from /editor/ as from /generated/studio.html and the module page
-          cp -r generated/compiler _site/generated/compiler
-          # The Lehrer (docs/lehrer.md) is a workspace of the editor; the module its workers train
-          # with lies beside the editor (and in generated/ for the module page kern/web/studio/).
-          cp generated/kern_lehrer.wasm _site/editor/
-          cp generated/kern_lehrer.wasm _site/generated/
-          # Its old addresses (/lehrer/, /train/) lead into the workspace.
-          for old in lehrer train; do
-            mkdir -p _site/$old && printf '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../editor/?train=1"><a href="../editor/?train=1">Kern Studio: Lehrer</a>\n' > _site/$old/index.html
-          done
-          cp kern/web/*.mjs _site/kern/web/   # (every module of the engine's page: the games import them, kern/games/spawncity/tools/site.sh)
-          cp kern/web/studio/*.mjs kern/web/studio/*.html kern/web/studio/*.css _site/kern/web/studio/
-          for g in hello orbrun; do
-            mkdir -p _site/kern/examples/$g
-            cp kern/examples/$g/index.html kern/examples/$g/$g.wasm _site/kern/examples/$g/
-          done
-          # The duck's own Kern Studio is this one, whole (kern/tools/install_robotd.sh): every file of it with its
-          # SHA-256 - the editor's folder, the classes of the built-in levels' Blueprints, the compiler of a changed one.
-          (cd _site && find editor generated/templates.classes.wasm generated/compiler -type f | LC_ALL=C sort | xargs -d '\n' sha256sum) > _site/robot/studio.txt
-          wc -l _site/robot/studio.txt
-          touch _site/.nojekyll
-          du -sh _site
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
-          name: site
-          path: _site
-          include-hidden-files: true
+          name: trainer-wasm
+          path: generated/kern_lehrer.wasm
+          if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: native-export
-          path: generated/native_export.html
-          retention-days: 7
-
-  # mag follows the Studio's build by itself. A job of its own: 15 minutes that the site, and every browser test behind
-  # it, waited for inside "build" (measured 25.12.2026: build 45 min, of them this step 15).
-  mag-update:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          filter: blob:none
-      - name: mag follows the Studio's build by itself (the real update with a CPU build, no mag)
-        run: KERN_NATIVE=0 CXX=clang++ CC=clang kern/tests/mag_update_test.sh "$RUNNER_TEMP/mag-update"
-
-  # The duck's daemon for its Radxa (arm64, docs/roboter.md): built on an arm64 runner as the duck builds it,
-  # tested on the virtual duck there, published as https://kernengine.de/robot/kern_robotd-arm64.
-  robotd-arm64:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0      # (the version is counted from main's own line: kern/tools/build_version.sh)
-          filter: blob:none
-      - name: Build kern_robotd (aarch64)
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q libssl-dev
-          KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
-          file "$RUNNER_TEMP/robotd/kern_robotd"
-          "$RUNNER_TEMP/robotd/kern_robotd" --version
-          "$RUNNER_TEMP/robotd/kern_robotd" --version | grep -Eq "^kern_robotd [1-9][0-9]* .* ${GITHUB_SHA}$"
-      - name: kern_robotd on the virtual duck (arm64)
-        run: python3 kern/tests/robot_daemon_test.py "$RUNNER_TEMP/robotd/kern_robotd"
-      # The duck's installer, run for real: as root on this runner, which is thrown away after the job - it writes
-      # /opt/kern-robot, /etc/kern-robot.conf, the service's unit (kern/tests/robot_install_test.sh says what stands in).
-      - name: The duck's installer, run for real (arm64)
-        run: |
-          sudo KERN_INSTALL_TEST=disposable GITHUB_ACTIONS=true kern/tests/robot_install_test.sh "$RUNNER_TEMP/robotd/kern_robotd"
-          # (the daemon as root, as the service runs: the board user's SSH keys stay that user's)
-          sudo python3 kern/tests/robot_daemon_test.py --keys "$RUNNER_TEMP/robotd/kern_robotd"
-      - run: mkdir -p robot-out && cp "$RUNNER_TEMP/robotd/kern_robotd" robot-out/kern_robotd-arm64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: robotd-arm64
-          path: robot-out
-          retention-days: 7
-
-  # The IMU board's firmware (kern/firmware/imu_board): built with GCC for its STM32G031, its own host tests, and
-  # its protocol on one bus with Kern's servos and Kern's master (host/kern_bus_test.cpp).
-  imu-firmware:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - name: Host tests and Kern's bus
-        run: kern/firmware/imu_board/host/run.sh "$RUNNER_TEMP/fw-host"
-      - name: Build for the STM32G031
-        run: |
-          # (only what the C build needs: the compiler and newlib - not the recommended C++ library, hundreds of MB
-          # that a slow mirror took longer than the job's limit to deliver, twice on 2026-12-08)
-          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi
-          kern/firmware/imu_board/build.sh "$RUNNER_TEMP/fw"
-          mkdir -p fw-out && cp "$RUNNER_TEMP/fw/imu_to_dxl.hex" "$RUNNER_TEMP/fw/imu_to_dxl.bin" fw-out/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: imu-firmware
-          path: fw-out
-          retention-days: 7
-
-  deploy:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [build, mag-update, native, native-build, robotd, converter-cases, determinism, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35   # (the publish itself: a minute; the rest is waiting for GitHub's page build, below)
-    permissions:
-      contents: write
-      pages: write   # (to ask GitHub Pages for another build when its own failed)
-    concurrency:
-      group: pages
-      cancel-in-progress: false  # a running publish finishes; only the newest waiting one follows
-    steps:
-      # Keep the last published game files; do not rebuild or publish a new SpawnCity here.
-      - uses: actions/checkout@v4
-        with:
-          ref: gh-pages
-          path: _previous-pages
-      - uses: actions/download-artifact@v4
-        with:
-          name: site
-          path: _site
-      - uses: actions/download-artifact@v4
-        with:
-          name: robotd-arm64
-          path: _site/robot
-      - run: chmod +x _site/robot/kern_robotd-arm64
-      - uses: actions/download-artifact@v4
-        with:
-          name: imu-firmware
-          path: _site/robot
-      - name: Publish to the gh-pages branch
-        run: |
-          set -euo pipefail
-          for p in spawncity spawncity.html spawncity-de kern/games/spawncity/web sim/audio/8_bits_only.m4a; do
-            if [ -e "_previous-pages/$p" ]; then
-              mkdir -p "_site/$(dirname "$p")"
-              cp -a "_previous-pages/$p" "_site/$p"
-            fi
-          done
-          cd _site
-          touch .nojekyll
-          echo kernengine.de > CNAME  # the custom domain; without this file every publish would drop it
-          git init -q -b gh-pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Pages: ${GITHUB_SHA}"
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
-      # The push is not the release: GitHub builds the page from the branch by itself
-      # (pages-build-deployment), and that build can fail on GitHub's side ("Deployment failed, try
-      # again later" - 11.12.2026: the branch held the release, kernengine.de served the one before,
-      # and mag, which follows editor/build.json, never saw it). So this job ends only when the page
-      # serves this commit's build; when it does not after six minutes, it asks GitHub Pages to build
-      # the branch again - three times, then the job fails, loudly.
-      - name: The page serves this build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          live() {
-            curl -fsS --max-time 15 "https://kernengine.de/editor/build.json?t=$(date +%s)" 2>/dev/null |
-              python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])' 2>/dev/null || true
-          }
-          for attempt in 1 2 3 4; do
-            for i in $(seq 1 36); do
-              if [ "$(live)" = "$GITHUB_SHA" ]; then echo "kernengine.de serves ${GITHUB_SHA}"; exit 0; fi
-              sleep 10
-            done
-            if [ "$attempt" = 4 ]; then break; fi
-            echo "::warning::kernengine.de does not serve ${GITHUB_SHA} after six minutes: asking GitHub Pages to build gh-pages again (${attempt} of 3)"
-            gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" >/dev/null || echo "::warning::GitHub Pages did not take the request"
-          done
-          echo "::error::kernengine.de does not serve ${GITHUB_SHA}: the release is on gh-pages but not published (Actions: pages-build-deployment - run it again)"
-          exit 1
-  e2e:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    # (side by side: one after the other they took 28 minutes, measured 25.12.2026. Every part runs, whatever another says.)
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [studio, blueprint, robot, robot-access]
-    name: e2e (${{ matrix.part }})
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: site
-          path: _site
-      - uses: actions/download-artifact@v4
-        with:
-          name: native-export
-          path: generated
-      - name: Browser end-to-end test
-        run: |
-          set -euo pipefail
-          mkdir -p generated && cp _site/editor/index.html generated/studio.html && cp _site/generated/kern_studio.wasm generated/
-          # (the example project's classes beside it, as the build puts them: the editor loads them when SpawnCity opens)
-          cp _site/generated/spawncity.classes.wasm generated/
-          cp _site/generated/templates.classes.wasm generated/
-          # (and the compiler of the classes the editor has not: a changed Blueprint's, Play Project's - tools/build_compiler.sh)
-          cp -r _site/generated/compiler generated/
-          # the app files next to the page, as deployed (manifest, icons, service worker, the Lehrer's module)
-          cp -r _site/editor/manifest.webmanifest _site/editor/sw.js _site/editor/build.json _site/editor/icons _site/editor/microduck _site/editor/kern_lehrer.wasm generated/
-          [ -d /tmp/e2e/node_modules/playwright ] || npm install --prefix /tmp/e2e --no-audit --no-fund playwright@1.56.0
-          # The browser itself (from Playwright's CDN, in every run - no cache) is what the test needs. Its system
-          # packages - fonts above all - come from Ubuntu's archive: when that cannot be reached
-          # within three minutes, the test runs with what the runner image has.
-          /tmp/e2e/node_modules/.bin/playwright install chromium || { echo "::error::playwright install failed"; exit 1; }
-          timeout 180 /tmp/e2e/node_modules/.bin/playwright install-deps chromium || echo "::warning::playwright install-deps failed: Ubuntu's archive is not reachable"
-          python3 -m http.server 8771 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
-          sleep 1
-          if [ "${{ matrix.part }}" = studio ]; then
-            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/forward_lights.mjs http://127.0.0.1:8771
-            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/reflections.mjs http://127.0.0.1:8771
-            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/diffuse_bounce.mjs http://127.0.0.1:8771
-            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/sun_volume.mjs http://127.0.0.1:8771
-            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/mask_shadows.mjs http://127.0.0.1:8771
-            NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/deferred_lighting.mjs http://127.0.0.1:8771
-          fi
-          mkdir -p artifacts/e2e
-          case "${{ matrix.part }}" in
-            studio)
-              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/city_material_e2e.mjs http://127.0.0.1:8771
-              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/studio_e2e.mjs http://127.0.0.1:8771 ;;
-            blueprint)
-              # functions and formulas in the Blueprint editor (the engine's cases: no game's level)
-              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/blueprint_e2e.mjs http://127.0.0.1:8771
-              # the native export: a game whose Blueprints run as their compiled C++ classes
-              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/export_e2e.mjs http://127.0.0.1:8771/generated/native_export.html ;;
-            robot | robot-access)
-              # (in two halves: on a slow runner a page of the panel's needs two minutes instead of half a one, and the whole
-              # took over 45 minutes twice - 28.12.2026)
-              # the Roboter panel's first start against the duck's own daemon on the virtual duck (docs/roboter.md)
-              sudo apt-get install -y -q libssl-dev || true
-              KERN_JOBS=4 kern/tools/build_robotd.sh "$RUNNER_TEMP/robotd/kern_robotd"
-              NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/robot_panel_e2e.mjs http://127.0.0.1:8771 "$RUNNER_TEMP/robotd/kern_robotd" "$([ "${{ matrix.part }}" = robot ] && echo panel || echo access)" ;;
-            *) echo "::error::no such part: ${{ matrix.part }}"; exit 1 ;;
-          esac
-      - name: Keep the screenshots
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-screenshots-${{ matrix.part }}
-          path: artifacts/e2e/
-          if-no-files-found: ignore
-
-  input:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          name: site
-          path: _site
-      - name: Input test
-        run: |
-          set -euo pipefail
-          [ -d /tmp/e2e/node_modules/playwright ] || npm install --prefix /tmp/e2e --no-audit --no-fund playwright@1.56.0
-          # The browser itself (from Playwright's CDN, in every run - no cache) is what the test needs. Its system
-          # packages - fonts above all - come from Ubuntu's archive: when that cannot be reached
-          # within three minutes, the test runs with what the runner image has.
-          /tmp/e2e/node_modules/.bin/playwright install chromium || { echo "::error::playwright install failed"; exit 1; }
-          timeout 180 /tmp/e2e/node_modules/.bin/playwright install-deps chromium || echo "::warning::playwright install-deps failed: Ubuntu's archive is not reachable"
-          # the example games as built, next to their pages
-          for g in hello orbrun; do cp _site/kern/examples/$g/$g.wasm kern/examples/$g/; done
-          python3 -m http.server 8772 --bind 127.0.0.1 >/tmp/http-input.log 2>&1 &
-          sleep 1
-          NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/input_e2e.mjs http://127.0.0.1:8772
-
-  # Murmel (kern/games/murmel): das zweite Spiel, allein aus der Engine gebaut - der Maßstab neben SpawnCity. Nativ:
-  # die Welt-Blueprints der Levels sind ihre Texte (blueprints/*.cpp), der Lauf mit Tasten ist deterministisch
-  # (tests/run.sh, tests/erwartet.txt), der Konverter liest die Quelle der App (tests/convert.sh).
-  murmel:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Murmel nativ (deterministischer Lauf)
-        run: CXX=clang++ CC=clang kern/games/murmel/tests/run.sh
-      - name: Die Blueprints der Levels sind ihre Texte
-        if: success() || failure()
-        run: kern/games/murmel/tests/blueprints.sh --check
-      - name: Der Konverter über die Quelle der App
-        if: success() || failure()
-        run: CLANGXX=clang++ kern/games/murmel/tests/convert.sh
-
-  # Murmel im Browser: das Modul des Spiels und Kern Studio gebaut, dann spielt der e2e-Test die Seite des Spiels per
-  # Tastatur und das Start-Level im Editor (Play).
-  murmel-web:
-    if: ${{ (inputs.probe == '' || inputs.probe == null) && (inputs.beleg == '' || inputs.beleg == null) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      KERN_RUN_DIR: /home/runner/kern-run   # (the folder of this job's run - kern/tools/run_dir.sh; a fresh runner: nothing from another run)
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Install wasi-sdk 25
-        run: |
-          set -euo pipefail
-          mkdir -p /home/runner/wasi-sdk
-          curl -fsSL --retry 3 -o /tmp/wasi-sdk.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-25/wasi-sdk-25.0-x86_64-linux.tar.gz
-          tar xzf /tmp/wasi-sdk.tar.gz -C /home/runner/wasi-sdk --strip-components=1
-      - name: Murmel und Kern Studio bauen
-        run: |
-          set -euo pipefail
-          export WASI_SDK=/home/runner/wasi-sdk
-          kern/games/murmel/build.sh
-          KERN_TRAINER_ID=none tools/build_studio.sh   # (a test page: it names no trainer for MAG)
-          # the export of a project with its App: one page for itself (kern/docs/app.md 7.)
-          tools/export_game.sh kern/games/murmel/murmel.kproject generated/murmel.html kern/games/murmel/src/main.cpp
-      - name: Murmel e2e
-        run: |
-          set -euo pipefail
-          [ -d /tmp/e2e/node_modules/playwright ] || npm install --prefix /tmp/e2e --no-audit --no-fund playwright@1.56.0
-          /tmp/e2e/node_modules/.bin/playwright install chromium || { echo "::error::playwright install failed"; exit 1; }
-          timeout 180 /tmp/e2e/node_modules/.bin/playwright install-deps chromium || echo "::warning::playwright install-deps failed"
-          python3 -m http.server 8773 --bind 127.0.0.1 >/tmp/http-murmel.log 2>&1 &
-          sleep 1
-          NODE_PATH=/tmp/e2e/node_modules node kern/games/murmel/tests/murmel_e2e.mjs http://127.0.0.1:8773

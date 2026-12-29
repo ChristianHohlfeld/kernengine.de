@@ -2003,7 +2003,7 @@ def main():
         check(ws.op("hello").get("alpha_walking") == "file" and open(os.path.join(policies, "alpha_walking.onnx"), "rb").read() == own,
               "... it is the file in --policies now, and the hello says so")
         # The same for the stand-up network: Pollen's is not taken, the Lehrer's is.
-        stand_own = open(os.path.join(KERN, "policies", "standup_hd1910_heavy.onnx"), "rb").read()
+        stand_own = open(os.path.join(KERN, "policies", "standup_hd1910.onnx"), "rb").read()
         stand_pollens = open(os.path.join(KERN, "third_party", "microduck", "alpha_stand.onnx"), "rb").read()
         no = ws.op("policy", file="alpha_stand.onnx", onnx=base64.b64encode(stand_pollens).decode())
         check(not no["ok"] and "XL330" in no.get("error", "") and ws.op("hello").get("alpha_stand") == "builtin",

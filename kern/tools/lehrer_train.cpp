@@ -154,8 +154,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
 
   // The compute: this machine's threads, each stepping its own group of ducks (backend.h). The
   // result depends on the number of ducks, not on the number of threads.
-  const i32 per_worker = max_of(1, o.envs / threads);
-  o.envs = per_worker * threads;
+  o.envs = max_of(o.envs, threads);
   // Every duck has a world of its own; a duck past Box3D's table would get none and train on nothing.
   if (o.envs > world_capacity()) {
     std::fprintf(stderr, "kern_lehrer: %d ducks, but this build holds at most %d physics worlds (B3_MAX_WORLDS, kern/tools/lehrer.sh)\n",
@@ -163,7 +162,7 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
     return 1;
   }
   ThreadBackend backend(
-      threads, per_worker, o.seed,
+      threads, o.envs, o.seed,
       [&](i32 first, i32 count, u64 seed) {
         std::vector<std::unique_ptr<Env>> v;
         for (i32 i = 0; i < count; ++i) {
@@ -376,12 +375,14 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
                    rep.height_mm, rep.flight_s, rep.falls);
       std::fflush(log);
     }
-    if (o.keep_every > 0 && it % o.keep_every == 0) {  // snapshots to choose from afterwards
+    const bool keep = o.keep_every > 0 && it % o.keep_every == 0;
+    auto kept_as = [&](i32 round, const char* kind) {
       char name[64];
-      std::snprintf(name, sizeof name, "_it%05d.onnx", it);
-      const std::string stem = o.out.size() > 5 && o.out.substr(o.out.size() - 5) == ".onnx" ? o.out.substr(0, o.out.size() - 5) : o.out;
-      write_file(stem + name, export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)));
-    }
+      std::snprintf(name, sizeof name, "_it%05d.%s", round, kind);
+      return (o.out.size() > 5 && o.out.substr(o.out.size() - 5) == ".onnx" ? o.out.substr(0, o.out.size() - 5) : o.out) + name;
+    };
+    if (keep && !o.full_checkpoint)  // snapshots to choose from afterwards
+      write_file(kept_as(it, "onnx"), export_onnx(ppo.actor(), ppo.actor_normalizer(), micro_duck_metadata(o.task, recipe.servo)));
     const bool snapshot = it % o.save_every == 0 || it == o.iterations || stop_requested;
     if (o.progress_json || o.full_checkpoint) {
       json::Value v = json::Value::object();
@@ -409,6 +410,15 @@ int train(TrainOptions o, const std::atomic<bool>& stop_requested) {
       std::fprintf(stderr,"cannot commit complete training checkpoint\n");
       if(log)std::fclose(log);
       return 1;
+    }
+    // This round's checkpoint stays, a file nobody writes again: round, network and learner of one moment, for mag's
+    // check (mag_netz.py). The last four of them, that a check has hours to come round.
+    if (keep && o.full_checkpoint && !o.checkpoint.empty()) {
+      const std::string now = kept_as(it, "ckpt");
+      std::remove(now.c_str());
+      if (::link(o.checkpoint.c_str(), now.c_str()) != 0 && !write_file(now, read_file(o.checkpoint)))
+        std::fprintf(stderr, "cannot keep the checkpoint of round %d\n", it);
+      if (it > 4 * o.keep_every) std::remove(kept_as(it - 4 * o.keep_every, "ckpt").c_str());
     }
     if(o.progress_json){
       std::printf("KERN_PROGRESS %s\n",checkpoint_progress.c_str());std::fflush(stdout);

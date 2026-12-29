@@ -11,6 +11,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "kern/core/base.h"
@@ -79,7 +80,6 @@ class Task {
   struct Start {
     f32 yaw = 0, roll = 0, pitch = 0;  // degrees
     f32 dz = 0;                        // real metres above the standing pose
-    f32 foot_friction = 1;             // the soles' friction scale
     /// A start that is not standing (a stand-up's: lying, sitting): the trunk turned as `rotation`
     /// says (world frame; yaw, roll and pitch above are not used then) and the 14 servo joints at
     /// `joints` (radians, relative to home) - what a simulator's reset writes into its state.
@@ -99,7 +99,10 @@ class Task {
     // servos vary within their device profile's spreads (DuckEnv::servo).
     f32 mass_min = 0.95f, mass_max = 1.05f;
     f32 com = 0.003f, head_com = 0.003f;
-    // The IMU (gyro, gravity) arrives 0..imu_lag ticks late, re-drawn every imu_lag_period ticks.
+    f32 sole_min = 0.7f, sole_max = 1.3f;   // the soles' friction, both the same
+    // The gyro and the gravity arrive 0..imu_lag ticks late, each by its own draw - with the noise they were read
+    // with (mjlab's observation manager: noise, then the term's DelayBuffer): an episode begins with no lateness,
+    // and every imu_lag_period ticks from a random one of the first on, it is drawn anew.
     i32 imu_lag = 1, imu_lag_period = 64;
     // The IMU is not mounted exactly: per episode it is turned about a random axis by up to this
     // many degrees (Pollen's training: 6; the actor's gyro and gravity are read in that frame).
@@ -107,6 +110,13 @@ class Task {
   };
   Noise noise;
   bool randomize = true;  // off: the clean robot (evaluation)
+  /// What a robot is, once and for all of its episodes - the weight of its trunk, its soles, the errors of its
+  /// encoders' zeros and of its IMU's mounting, its battery - as Pollen's recipes draw it (events of mode "startup",
+  /// mdp.py _imu_misalignment_quat, BAM's vin_tensor). False: a new robot every episode (Kern's own tasks, trained on a few ducks).
+  virtual bool one_robot() const { return false; }
+  /// What the recipe draws and weighs as its curricula stand now, by name: the very numbers the task
+  /// reckons with (kern_lehrer --rezept, held against Pollen's configuration by tools/referenz/rezept_soll.py).
+  virtual std::vector<std::pair<std::string, f32>> settings() const { return {}; }
   virtual Start reset(Rng& rng) = 0;
   /// Build scenario geometry independently in every episode (native, browser and Studio physics).
   /// This is called on a fresh copy of the base Level, before GameWorld::start().
@@ -290,8 +300,9 @@ class DuckEnv : public Env {
   f32 bias_[kActions] = {};
   i32 next_push_ = 0;
   std::vector<std::array<f32, 6>> imu_;   // the IMU part of the last imu_lag observations (for the delay)
-  Quat imu_mount_;             // how the IMU sits against the trunk in this episode (Task::Noise::imu_mount)
-  i32 imu_lag_ = 0, imu_lag_left_ = 0;
+  Quat imu_mount_;             // how this robot's IMU sits against the trunk (Task::Noise::imu_mount)
+  i32 imu_lag_[2] = {}, imu_phase_[2] = {};   // gyro, gravity: how late now, and the phase of its next draws
+  u64 robot_seed_ = 0;         // what this duck's robot is drawn from (Task::one_robot)
   // The built robot's own chain (ServoProfile::sensor_delay_max, sensor_filter): this episode's delay in ticks, the readings
   // it is taken from (IMU, joint angles, joint speeds), the gyro's last two.
   static constexpr i32 kSensed = 34;
@@ -346,13 +357,13 @@ JumpReport evaluate_jump(ActFn act, void* user, i32 episodes, u64 seed, i32 subs
 /// Does a walking network walk (the velocity task)? The clean robot, started as Pollen's
 /// infer_policy.py starts it, holds each command for `seconds`: standing (0), forward
 /// (kWalkForward m/s) and turning in place (kWalkTurn rad/s). Per command: the speed along the start
-/// heading and the yaw rate after the first 2 s (from where the trunk went, not from a sensor), the
+/// heading, how fast it got away from where it was in whatever direction, and the yaw rate after the first 2 s (from where the trunk went, not from a sensor), the
 /// soles' touchdowns per second, and whether it fell (the task's end: tilted beyond 70 degrees).
 /// A network that only stands has touchdowns near 0 and no speed on the forward command.
 constexpr f32 kWalkForward = 0.3f, kWalkTurn = 0.8f;
 struct WalkTrial {
   f32 command[3] = {};
-  f32 speed = 0, rate = 0, touchdowns = 0;  // m/s, rad/s, per second (both soles)
+  f32 speed = 0, drift = 0, rate = 0, touchdowns = 0;  // m/s, m/s, rad/s, per second (both soles)
   f32 seconds = 0;                         // how long it held the command (less when it fell)
   bool fell = false;
   i32 self_contact_ticks = 0;              // control ticks in which two of its own parts touched
@@ -361,6 +372,10 @@ struct WalkReport {
   WalkTrial stand, forward, turn;
   i32 falls() const { return stand.fell + forward.fell + turn.fell; }
 };
+/// Told to stand it stands: it goes nowhere, neither ahead nor aside, and does not turn (until 29.12.2026 only the
+/// speed ahead was judged: a duck turning on the spot at 0.61 rad/s passed for standing).
+constexpr f32 kStandDrift = 0.05f, kStandTurn = 0.05f;
+bool stands_still(const WalkTrial& t);
 struct Recipe;
 WalkReport evaluate_walking(ActFn act, void* user, const Recipe& recipe, f32 seconds = 10);
 /// The walk as training varies it: `episodes` episodes of the recipe's randomised robot (build, servos,

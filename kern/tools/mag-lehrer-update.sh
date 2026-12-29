@@ -170,6 +170,12 @@ order() {
   done < <(stages)
   [ -n "$next" ] || return 0
   if training; then return 0; fi
+  # Nothing starts that departs from Pollen's recipe or from the robot that was weighed unless the stage says who
+  # agreed to it (Chris, 29.12.2026: four trainings had run on a duck that does not exist).
+  local held=""
+  if ! held="$(python3 -I "$here/kern/tools/pollen_pruefen.py" --auftrag "$file" --servos "$here/kern/servos" --stufe "$n" 2>&1)"; then
+    say "the standing order is not started: ${held:-kern/tools/pollen_pruefen.py failed}" >&2; return 0
+  fi
   if ! body="$(python3 - "$file" "$key" "$build" "$workers" "$out/.auftrag" "$n" <<'PY'
 import json, sys, uuid
 order = json.load(open(sys.argv[1]))
@@ -179,7 +185,7 @@ workers = int(sys.argv[4])
 job_of = lambda key: str(uuid.uuid5(uuid.NAMESPACE_URL, "kern-lehrer-auftrag " + key))
 job = {"id": job_of(sys.argv[2]), "build": sys.argv[3],
        "task": order["task"], "iterations": order["iterations"], "envs": max(1, order["envsTotal"] // workers),
-       "seed": order["seed"]}
+       "envsTotal": order["envsTotal"], "seed": order["seed"]}
 # What its training goes on from: the earlier orders' jobs (the newest 32), unless the order says.
 origin = order.get("goOnFrom")
 if origin is None:

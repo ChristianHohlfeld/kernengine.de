@@ -231,7 +231,7 @@ const I18N_DE = {
   "Traffic cars": "Verkehr (Autos)", "Seed": "Seed", "Units": "Einheiten", "Pitch by speed": "Tonhöhe nach Tempo", "Engine loop": "Motorschleife",
   "Brain: walking": "Gehirn: Laufen", "Brain: the one network": "Gehirn: das eine Netz",
   "Kern's walker for HD-1910 servos (passed)": "Kerns Läufer für HD-1910-Servos (bestanden)", "Pollen's alpha_walking (XL330 servos)": "Pollens alpha_walking (XL330-Servos)",
-  "Kern's stand-up network for the heavy head (passed)": "Kerns Aufsteher für den schweren Kopf (bestanden)",
+  "Kern's stand-up network for a guessed 380 g head (not the built duck)": "Kerns Aufsteher für einen geratenen Kopf von 380 g (nicht die gebaute Ente)",
   "Kern's stand-up network for HD-1910 servos, the model's head (passed)": "Kerns Aufsteher für HD-1910-Servos, Kopf des Modells (bestanden)",
   "Pollen's alpha_stand (XL330 servos)": "Pollens alpha_stand (XL330-Servos)", "Kern's velstand for HD-1910 servos (passed)": "Kerns velstand für HD-1910-Servos (bestanden)",
   "Pollen's velstand (XL330 servos)": "Pollens velstand (XL330-Servos)",
@@ -309,7 +309,7 @@ const I18N_DE = {
   "Basic": "Basis",
   "First-person Soldier (desktop, gamepad, touch), targets, cover - multiplayer ready": "Ego-Soldat (Desktop, Gamepad, Touch), Ziele, Deckung – mehrspielerfähig",
   "The built walking robot (Pollen Robotics' design) on the networks it runs itself: roams on its own with ToF and camera": "Der gebaute Laufroboter (Entwurf von Pollen Robotics) auf den Netzen, die er selbst nutzt: streift selbstständig umher, mit ToF und Kamera",
-  "The built Micro Duck (HD-1910 servos, heavy head)": "Die gebaute Micro Duck (HD-1910-Servos, schwerer Kopf)",
+  "The built Micro Duck (HD-1910 servos, 782 g)": "Die gebaute Micro Duck (HD-1910-Servos, 782 g)",
   "Micro Duck with Feetech HD-1910 servos": "Micro Duck mit Feetech-HD-1910-Servos", "Pollen's Micro Duck (XL330 servos)": "Pollens Micro Duck (XL330-Servos)",
 
   // dialogs

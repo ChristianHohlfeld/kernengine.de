@@ -127,6 +127,21 @@ genau diese Bauform gerechnet wurde. Unsicher bleibt es um etwa ±30 g. Das Trai
 Gewicht weiter die Rumpfmasse je Roboter (Pollens Rezept), die Ente ist also nicht auf das Gramm
 trainiert. Eingetragen mit `kern/tools/ente-gewicht.sh 820 --berechnet`.
 
+**Gewogen (Chris, 29.12.2026, Küchenwaage mit 1 g Teilung).** Das gilt seitdem für die gebaute Ente (`game::built_duck_profile`,
+`kern/servos/hd1910-chris.json`):
+
+| | gewogen | Modell (Pollens CAD mit HD-1910) |
+|---|---|---|
+| ganze Ente mit Akku | 782 g | 782,2 g |
+| Kopf mit Bügel, am Kopfgelenk (`head_pitch`) getrennt | 232 g | 252,1 g |
+| Rest mit Hals und Akku (Akku 97 g, 2S 18650) | 547 g | 530,2 g |
+| Schwerpunkt des Kopfstücks vor der Schnabelachse | 4 mm (von Hand balanciert) | 10 mm |
+
+Der Hals blieb am Rumpf und zählt mit den 42,8 g des CAD zum Kopf: `robotHead` 0,275 und `robotHeadForward`
+−0,005925: Mit diesen Massen liegt der Schwerpunkt des Kopfstücks dann 4,0 mm vor der Schnabelachse (mit −0,005 waren es 5,1 mm;
+ChatGPT hat es nachgerechnet, der Test `the_built_duck_weighs_what_the_scale_said` hält es auf 0,1 mm). Nicht gemessen sind die Höhe des Schwerpunkts, seine Lage links und rechts und die
+Verteilung im Rest; dort gilt das CAD. Test `the_built_duck_weighs_what_the_scale_said`.
+
 **Wie sicher ist das Servomodell?** Geprüft ist, dass Kern das Modell richtig rechnet: am
 Servo-Prüfstand gegen MuJoCo mit BAM (`tools/referenz/hd1910_soll.py` im Workflow Pollen-Referenz,
 docs/referenzvergleich.md Teil 3). Nicht geprüft ist, wie gut der Fit die eigenen Servos trifft. Es

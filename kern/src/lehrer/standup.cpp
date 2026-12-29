@@ -89,6 +89,7 @@ class StandupTask final : public Task {
   }
 
   std::string name() const override { return "standup"; }
+  bool one_robot() const override { return true; }
   f32 episode_seconds() const override { return 6; }  // EPISODE_LENGTH_S
   bool gear_play() const override { return gear_play_; }  // Mjlab-StandUp-Flat-MicroDuck: no backlash model
   game::DuckCollisions collisions() const override { return collisions_; }
@@ -219,7 +220,6 @@ class StandupTask final : public Task {
       if (!(held_start_ >= 0 && !randomize))
         for (i32 j = 0; j < kActions; ++j) s.joints[j] += 0.12f * rng.normal();
     }
-    if (randomize) s.foot_friction = rng.uniform(0.7f, 1.3f);  // foot_friction: (0.7, 1.3) on the soles
     for (i32 f = 0; f < 2; ++f) air_[f] = 0;
     motion_ = game::GameWorld::WalkerMotion{};
     return s;

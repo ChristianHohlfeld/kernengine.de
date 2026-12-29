@@ -60,6 +60,8 @@ class ScenarioTask final : public Task {
         weights_(weights), points_(std::move(points)), objects_(std::move(objects)),
         pose_(std::move(pose)) {
     noise.push = push;
+    noise.sole_min = 0.8f;
+    noise.sole_max = 1.2f;
   }
 
   std::string name() const override { return label_; }
@@ -77,7 +79,6 @@ class ScenarioTask final : public Task {
     s.yaw = yaw_ + rng.uniform(-spread_, spread_);
     s.roll = rng.uniform(-2.0f, 2.0f);
     s.pitch = rng.uniform(-2.0f, 2.0f);
-    s.foot_friction = rng.uniform(0.8f, 1.2f);
     return s;
   }
 

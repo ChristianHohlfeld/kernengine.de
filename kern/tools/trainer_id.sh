@@ -34,7 +34,7 @@ if [ "${1:-}" = "--mag" ]; then
   if ! git rev-parse --verify --quiet "$commit^{commit}" >/dev/null; then echo "trainer_id.sh: no such commit here: $commit" >&2; exit 1; fi
   { quelle "$commit"; git ls-tree "$commit" -- kern/tools/lehrer_remote.py kern/tools/mag-lehrer-update.sh kern/tools/mag-lehrer.service \
     kern/tools/mag-lehrer-update.service kern/tools/mag-lehrer-update.timer kern/tools/mag-exclusive.py kern/tools/mag-root-install.sh \
-    kern/tools/trainer_id.sh kern/tools/lehrer.sh kern/tools/mag-auftrag.json kern/tools/mag-bericht.sh \
+    kern/tools/trainer_id.sh kern/tools/lehrer.sh kern/tools/mag-auftrag.json kern/tools/pollen_pruefen.py kern/tools/mag-bericht.sh kern/tools/mag_netz.py \
     kern/tools/mag-gesund.sh kern/tools/mag-schutz kern/servos; } | git hash-object --stdin
   exit
 fi

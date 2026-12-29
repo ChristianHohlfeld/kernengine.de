@@ -1,7 +1,7 @@
 {
   "kind": "servo",
   "name": "hd1910-chris",
-  "source": "der Fit des eingebauten hd1910 (LuwuDynamics xgoduck_rl a4c78aa params/1910_m6.json); Gewicht und Kopf von Chris' Ente",
+  "source": "der Fit des eingebauten hd1910 (LuwuDynamics xgoduck_rl a4c78aa params/1910_m6.json); Chris' Ente gewogen: 782 g, der Kopf mit Bügel 232 g, mit dem Hals (CAD) 275 g, im Gleichgewicht 4 mm vor der Schnabelachse",
   "motor": "hd1910-chris-m6",
   "device": "hd1910",
   "fit": {
@@ -36,8 +36,8 @@
   "spreadFriction": 0,
   "spreadTorque": 0,
   "spreadArmature": 0.10000000149011612,
-  "delayMin": 0,
-  "delayMax": 0.029999999329447746,
+  "delayMin": 0.015,
+  "delayMax": 0.03,
   "voltage": 0,
   "voltageDrop": -1,
   "frictionScale": 1,
@@ -45,17 +45,12 @@
   "voltageMax": 8.199999809265137,
   "voltageDropMin": 0,
   "voltageDropMax": 0.20000000298023224,
-  "frictionScaleMin": 0.8999999761581421,
-  "frictionScaleMax": 1.2999999523162842,
+  "frictionScaleMin": 0.9,
+  "frictionScaleMax": 1.1,
   "play": 0.02617993950843811,
   "robotMassMin": 0.7822431325912476,
   "robotMassMax": 0.8199999928474426,
   "robotMass": 0.782,
-  "robotHead": 0.38,
-  "robotHeadForward": -0.005,
-  "robotHeadUp": 0.005,
-  "robotHeadSpread": 0.045,
-  "robotHeadPlace": 0.01,
-  "sensorDelayMax": 0.04,
-  "sensorFilter": 1
+  "robotHead": 0.275,
+  "robotHeadForward": -0.005925
 }
