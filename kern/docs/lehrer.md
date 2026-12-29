@@ -56,7 +56,7 @@ Wie Pollens Training (`microduck_rl`: `microduck_velocity_env_cfg.py`, `microduc
 | Was | Kern | Pollens Training |
 |---|---|---|
 | Getriebespiel | ±1° an jedem Servo (das Modell selbst, `docs/physics.md` 5a; ohne Variation ist die Ente die des Studios, ohne Spiel); Regelkreis und Beobachtung lesen am Glied | Backlash-Modell, Encoder durch das Spiel |
-| Totzeit des Busses | 3–6 Physikschritte zu 5 ms (15–30 ms), in jedem Physikschritt neu gezogen; nie weiter zurück als die seit dem Start gesendeten Kommandos | `delay_min_lag`, `delay_max_lag`: mjlabs Verzögerungspuffer zieht die Verzögerung in jedem Physikschritt neu (`delay_update_period` 0) |
+| Totzeit des Busses | 3–6 Physikschritte zu 5 ms (15–30 ms; HD-1910: 0–6, unten „Die Verspätung der Befehle“), in jedem Physikschritt neu gezogen; nie weiter zurück als die seit dem Start gesendeten Kommandos | `delay_min_lag`, `delay_max_lag`: mjlabs Verzögerungspuffer zieht die Verzögerung in jedem Physikschritt neu (`delay_update_period` 0) |
 | Batterie | je Ente fest: 6,5–8,2 V, Einbruch 0–0,2 V je N·m aller Servos, nie unter 6 V | `vin_range`, `vin_drop_gain_range`, `vin_min` (BAMs `vin_tensor`: einmal je Umgebung) |
 | Getriebereibung | Faktor 0,9–1,1 auf BAMs Reibungsbudget, einer je Roboter | `FrictionDRBamActuator` |
 | Rotorträgheit | ±10 % je Servo | `ARMATURE_RANDOMIZATION_RANGE` |
@@ -397,6 +397,28 @@ kern_lehrer --eval velocity.onnx --task velocity     # läuft es? (stehen, vorw�
   den eigenen Befehlen des Rezepts: 32 Episoden zu je 20 s (`--episodes` mehr). Ausgegeben werden Stürze,
   wie lange es stand, Selbstkontakt-Ticks und wie gut es den Befehlen folgt: mittlerer Fehler der
   Geschwindigkeit (in seiner Blickrichtung) und der Drehrate, jeweils neben dem mittleren Befehl.
+
+### Die Verspätung der Befehle: 0–30 ms für den HD-1910
+
+*[gemessen 29.12.2026, nur Simulation]* Der Lauf `9369f92d` trainierte `hd1910-chris` mit Pollens 15–30 ms. Die Prüfung läuft auf
+der Ente ohne Streuung, mit 6 ms (dem Fit des Servos, ein Physikschritt): auf keiner, die das Training gezogen hat. Vorwärts bei
+0,3 m/s verlangt, und die ungewollte Drehung, je Netz mit fester 5-ms-Verspätung, mit 15–30 und mit 0–30 ms (je Physikschritt neu
+gezogen, Mittel aus sechs Folgen):
+
+| Netz | 5 ms (Prüfung) | 15–30 ms | 0–30 ms |
+|---|---|---|---|
+| Runde 1500 | 0,179 m/s, +0,035 rad/s | 0,113, +0,089 | 0,150, +0,061 |
+| Runde 2000 | 0,199, −0,031 | 0,205, +0,031 | 0,205, +0,036 |
+| Runde 2500 | 0,023, −0,128 | 0,220, −0,023 | 0,150, −0,071 |
+| Runde 3000 | −0,078, −0,197 | 0,131, −0,080 | 0,000, −0,137 |
+| `velocity_hd1910` (mit 0–30 ms trainiert) | 0,204, 0,000 | 0,193, −0,020 | 0,200, −0,008 |
+
+Die Verspätung verstärkt den Drall, sie ist nicht seine ganze Ursache: Runde 3000 besteht auch mit 15–30 ms nicht, Runde 1500 zieht
+damit stärker. Der Drall sitzt im Netz: Gespiegelt dreht es gleich stark zur anderen Seite, und in der Umgebung des Trainings
+bekommen Netz und Spiegelbild dieselbe Belohnung (je 270 Episoden). Die echte Ente: rund 6 ms des Servos, dazu gerechnet (nicht
+gemessen) 4–5 ms für Lesen und Senden am Bus – eher unter Pollens 15. Seither zieht das Training 0–6 Schritte, wie xgoduck_rl für
+diesen Servo; `kern/tools/pollen_pruefen.py` lässt kein Profil mehr starten, dessen Ente ohne Streuung außerhalb liegt. Ob der
+Drall damit ausbleibt, zeigt erst der Lauf.
 
 ### Anlaufen aus dem Stand
 

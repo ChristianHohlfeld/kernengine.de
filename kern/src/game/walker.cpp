@@ -561,10 +561,11 @@ ServoProfile built_duck_profile() {
   p.robot_mass = 0.782f;
   p.robot_head = 0.275f;
   p.robot_head_forward = -0.005925f;
-  // How training varies it is Pollen's (microduck_constants.py: 3 to 6 physics steps; microduck_velocity_env_cfg.py:
-  // JOINT_FRICTION_RANDOMIZATION_RANGE), not xgoduck_rl's for this servo. The servo's own command delay, fitted, is
-  // 6 ms (`delay`, the clean robot's): below what training draws. The whole way on the duck's bus is not measured.
-  p.delay_min = 0.015f;
+  // The gears' friction varies as Pollen's (microduck_velocity_env_cfg.py: JOINT_FRICTION_RANDOMIZATION_RANGE), not as
+  // xgoduck_rl's for this servo. The commands come 0 to 6 physics steps late, as xgoduck_rl trains this servo (Chris,
+  // 29.12.2026); Pollen's 3 to 6 are the XL330's. This servo's own delay, fitted, is 6 ms (`delay`, the clean robot's):
+  // with 3 to 6 the checked duck was none that training had seen. The whole way on the duck's bus is not measured.
+  p.delay_min = 0.0f;
   p.delay_max = 0.03f;
   p.friction_scale_min = 0.9f;
   p.friction_scale_max = 1.1f;

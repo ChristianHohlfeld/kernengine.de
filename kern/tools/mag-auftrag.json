@@ -10,7 +10,7 @@
       "goOnFrom": false,
       "endAfterPasses": 3,
       "endNotBefore": 2000,
-      "note": "29.12.2026, Chris: nur Pollens Training mit den gewogenen Werten, keine Vergleichsläufe. Die Läufe A bis D davor lernten auf einer Ente, die es nicht gibt (Kopf 380 g geschätzt, dazu Streuung, späte Sensoren und ein Filter). Seither ist an Pollen angeglichen, was ChatGPT und Claude im Quelltext fanden: Kollisionen, Schwerpunkte je Kopfteil, Normierung nach jedem Schritt, 4096 Enten, Gelenkgeschwindigkeiten des Kritikers, Verspätung und Rauschen der IMU, was je Ente gleich bleibt, Lehrpläne, Befehlsverspätung und Getriebereibung (AGENTS.md). Gezählt wird ab Runde 2000, wenn die Lehrpläne durch sind; 50000 ist Pollens max_iterations. Vor dem Start prüft kern/tools/pollen_pruefen.py Auftrag und Profil."
+      "note": "29.12.2026, von null neu, Chris: „Beende vollständig und starte komplett neu.“ Wie der Lauf 9369f92d davor (Commit b8c92dd63, in Runde 3000 und später gestoppt), bis auf eine Zahl: Die Befehle kommen 0 bis 30 ms zu spät (0 bis 6 Physikschritte, wie xgoduck_rl diesen Servo trainiert) statt 15 bis 30 (Pollens Zahl für den XL330). Die Prüfung läuft mit 6 ms, dem Fit des HD-1910; die lagen außerhalb dessen, was das Training zog. Ob der Drall damit verschwindet, ist nicht bewiesen (kern/docs/lehrer.md). Alles andere ist Pollens Rezept mit den gewogenen Werten. Gezählt wird ab Runde 2000, wenn die Lehrpläne durch sind; 50000 ist Pollens max_iterations. Vor dem Start prüft kern/tools/pollen_pruefen.py Auftrag und Profil."
     }
   ]
 }

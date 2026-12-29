@@ -51,11 +51,14 @@ MEASURED = {
         # balances about 4 mm in front of the beak's axis
         "robotMass": 0.782, "robotHead": 0.275, "robotHeadForward": -0.005925, "robotHeadUp": 0,
         # Pollen's draws (microduck_constants.py _BAM_ACTUATOR_KWARGS; microduck_velocity_env_cfg.py): the gears'
-        # friction, the commands' lateness (3 to 6 physics steps of 5 ms), the rotors, the battery
-        "frictionScaleMin": 0.9, "frictionScaleMax": 1.1, "delayMin": 0.015, "delayMax": 0.03, "spreadArmature": 0.1,
+        # friction, the rotors, the battery. Not Pollen's: the commands come 0 to 6 physics steps of 5 ms late, as
+        # xgoduck_rl trains this servo, not 3 to 6 as Pollen's XL330 (Chris, 29.12.2026; kern/docs/lehrer.md)
+        "frictionScaleMin": 0.9, "frictionScaleMax": 1.1, "delayMin": 0, "delayMax": 0.03, "spreadArmature": 0.1,
         "voltageMin": 6.5, "voltageMax": 8.2, "voltageDropMin": 0, "voltageDropMax": 0.2,
     },
 }
+# What is not Pollen's in the training of a measured robot, and who said so: every start says it.
+SAID = {"hd1910-chris": "the commands come 0 to 30 ms late, Pollen's XL330 has 15 to 30 - Chris, 29.12.2026"}
 # What Pollen's training does not do to a robot: each of these is 0, or not there.
 NOTHING = ("robotHeadSpread", "robotHeadPlace", "sensorDelayMax", "sensorFilter", "spreadStiffness", "spreadDamping", "spreadFriction", "spreadTorque")
 
@@ -95,6 +98,10 @@ def departures(stage, profile):
                     continue   # (above)
                 if type(have) not in (int, float) or not math.isclose(have, want, rel_tol=1e-5, abs_tol=1e-7):
                     out[key] = f"the profile {name} has {key} {have}, measured {want}"
+        # The checks run on the clean robot: it has to be one that training draws (29.12.2026: it was not).
+        delay, least, most = (profile.get(k, 0) for k in ("delay", "delayMin", "delayMax"))
+        if all(type(v) in (int, float) for v in (delay, least, most)) and not least <= delay <= most:
+            out["delay"] = f"the profile {name} is checked with commands {delay * 1000:.3g} ms late, trained with {least * 1000:.3g} to {most * 1000:.3g}"
     return out
 
 
@@ -132,10 +139,12 @@ def main():
             failed, agreed = judge(stage, profile)
             for text in agreed:
                 print(f"stage {n + 1}: {text}")
+            if stage.get("servo") in SAID:
+                print(f"stage {n + 1}: {SAID[stage['servo']]}")
             for text in failed:
                 print(f"stage {n + 1} departs from Pollen's recipe: {text}", file=sys.stderr)
             if not failed:
-                print(f"stage {n + 1}: {stage.get('task')} as Pollen trains it" + (", but for what was agreed" if agreed else ""))
+                print(f"stage {n + 1}: {stage.get('task')} as Pollen trains it" + (", but for what was agreed" if agreed or stage.get("servo") in SAID else ""))
             bad += bool(failed)
         return 1 if bad else 0
     except (OSError, ValueError, KeyError, IndexError, AttributeError) as e:
