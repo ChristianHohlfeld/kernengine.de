@@ -1,0 +1,37 @@
+name: Blueprints nativ
+# Before a merge only for what the classes are made of; every main is checked after its merge (ci-nachlauf.yml,
+# "blueprints-nativ"). 20 minutes that every pull request waited for inside "native" (measured 29.12.2026).
+on:
+  pull_request:
+    paths:
+      - 'kern/src/logic/**'
+      - 'kern/include/kern/logic/**'
+      - 'kern/src/game/*blueprint*'
+      - 'kern/include/kern/game/*blueprint*'
+      - 'kern/src/game/logic_*'
+      - 'kern/src/game/world_export.cpp'
+      - 'kern/tests/*_cases.h'
+      - 'kern/tests/*native*'
+      - 'kern/tests/engine_case.gen.h'
+      - 'kern/tests/run.sh'
+      - 'tools/blueprint_cpp.cpp'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blueprints-nativ-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KERN_RUN_DIR: /home/runner/kern-run
+
+jobs:
+  blueprints-nativ:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Blueprints as C++ against the interpreter (ASan/UBSan)
+        run: KERN_TEST_PART=blueprints CXX=g++ CC=gcc kern/tests/run.sh

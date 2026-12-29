@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # Builds and runs the Kern unit tests natively (host compiler, sanitizers on).
 #   kern/tests/run.sh            (CXX / CC override the compilers, default c++ / cc)
+#   KERN_TEST_PART=engine        only the unit tests (the CI, before a merge and a training)
+#   KERN_TEST_PART=blueprints    only the Blueprints compiled as C++ against the interpreter (20 minutes in the CI:
+#                                after the merge, and before it when what they are made of changes)
 #
 # Box3D is compiled without sanitizers (third-party C code, scalar path as in
 # WebAssembly); all Kern C++ is built with ASan and UBSan. Everything is compiled
 # in every run - nothing is kept from one run to the next (kern/tools/run_dir.sh).
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+part="${KERN_TEST_PART:-all}"
+case "$part" in all|engine|blueprints) ;; *) echo "run.sh: no such part: $part" >&2; exit 2 ;; esac
 root="$(dirname "$here")"
 . "$root/tools/run_dir.sh"   # (no cache: the folder of this run, or KERN_TEST_OUT - compiled anew either way)
 out="${KERN_TEST_OUT:-$KERN_RUN_DIR/kern-tests}"
@@ -43,7 +48,9 @@ printf '%s\n' "${sources[@]}" | xargs -P "${KERN_JOBS:-$(nproc)}" -I{} bash -c '
 cpp_objects=()
 for f in "${sources[@]}"; do cpp_objects+=("$out/obj/$(echo "$f" | sed "s|/|_|g").o"); done
 "$cxx" -fsanitize=address,undefined "${cpp_objects[@]}" "${objects[@]}" -lm -o "$out/kern_tests"
-if [[ "${KERN_TEST_PARALLEL:-0}" == 1 && $# == 0 ]]; then
+if [[ "$part" == blueprints ]]; then
+  :
+elif [[ "${KERN_TEST_PARALLEL:-0}" == 1 && $# == 0 ]]; then
   pids=()
   for shard in 0 1 2 3; do
     mkdir -p "$out/tmp-$shard"
@@ -61,7 +68,7 @@ else
   (cd "$here" && "$out/kern_tests" "$@")
 fi
 # Blueprints compiled as C++ must behave exactly like the interpreter.
-if [ $# -eq 0 ]; then
+if [ $# -eq 0 ] && [ "$part" != engine ]; then
   core=()
   for f in "${cpp_objects[@]}"; do case "$f" in *_src_logic_*|*_src_core_*) core+=("$f") ;; esac; done
   # A Blueprint's C++ text (docs/blueprint_cpp.md), compiled as it is, computes what the

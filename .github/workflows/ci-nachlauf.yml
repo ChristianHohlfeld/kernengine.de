@@ -312,7 +312,7 @@ jobs:
 
   deploy:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
-    needs: [studio, mag-update, robotd, converter-cases, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
+    needs: [studio, blueprints-nativ, mag-update, robotd, converter-cases, kennung, skala, e2e, input, murmel, murmel-web, robotd-arm64, imu-firmware]
     runs-on: ubuntu-24.04
     timeout-minutes: 35   # (the publish itself: a minute; the rest is waiting for GitHub's page build, below)
     permissions:
@@ -498,6 +498,18 @@ jobs:
           python3 -m http.server 8772 --bind 127.0.0.1 >/tmp/http-input.log 2>&1 &
           sleep 1
           NODE_PATH=/tmp/e2e/node_modules node kern/tests/e2e/input_e2e.mjs http://127.0.0.1:8772
+
+  # Blueprints compiled as C++ behave exactly like the interpreter (kern/tests/run.sh).
+  blueprints-nativ:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.KERN_SOURCE_SHA }}
+      - name: Blueprints as C++ against the interpreter (ASan/UBSan)
+        run: KERN_TEST_PART=blueprints CXX=g++ CC=gcc kern/tests/run.sh
 
   # Murmel (kern/games/murmel): das zweite Spiel, allein aus der Engine gebaut - der Maßstab neben SpawnCity. Nativ:
   # die Welt-Blueprints der Levels sind ihre Texte (blueprints/*.cpp), der Lauf mit Tasten ist deterministisch

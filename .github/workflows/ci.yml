@@ -112,7 +112,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Native unit tests (ASan/UBSan)
-        run: KERN_TEST_PARALLEL=1 CXX=g++ CC=gcc kern/tests/run.sh
+        # (the Blueprints compiled as C++, 20 of its 32 minutes: ci-nachlauf.yml, and blueprints-nativ.yml before a merge that touches them)
+        run: KERN_TEST_PART=engine KERN_TEST_PARALLEL=1 CXX=g++ CC=gcc kern/tests/run.sh
 
   # The engine's native build on a minimal project of its own (kern/tools/build_native.sh, kern/docs/app.md 7.).
   native-build:

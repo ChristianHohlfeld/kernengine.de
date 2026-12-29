@@ -20,6 +20,8 @@ Die nativen Tests laufen vollständig in vier Prozessen, die Pollen-Prüfungen t
 Die automatische Veröffentlichung einschließlich Update-Test, Kennungsvarianten, Skala, Konverter,
 Roboterdienst, Firmware, Murmel und Browser folgt im separaten CI-Nachlauf nach der grünen CI auf
 main. SpawnCity folgt dort ebenfalls der CI und prüft Änderungen am Spiel weiterhin im eigenen PR.
+Der Vergleich „Blueprints als C++ gegen den Interpreter“ (20 der 32 Minuten der nativen Tests) folgt ebenfalls dort;
+vor dem Merge läuft er nur, wenn ein PR anfasst, woraus die Klassen entstehen (`blueprints-nativ.yml`).
 Nur Artefakte des auslösenden Builds übernehmen. Rote Nachläufe beheben, vor der Veröffentlichung
 müssen die zugehörigen Prüfungen grün sein.
 
