@@ -111,7 +111,7 @@ Freigabe und steht dann als `"abweichung"` mit Grund in der Stufe. Drei Prüfung
 
 - `kern/tools/pollen_pruefen.py`, in der CI und auf mag vor jedem Start: Auftrag und Profil (von null, Pollens Rundenzahl,
   4096 Enten, die gewogenen Massen, keine Streuung, Verspätung oder Filter über Pollen hinaus). Sonst startet mag nichts.
-- `tools/referenz/rezept_soll.py` (Workflow Pollen-Referenz): Befehle, Lehrpläne, Streuungen, Rauschen, Gewichte der
+- `tools/referenz/rezept_soll.py` (Workflow Pollen-Referenz; Laufen und seit 29.12.2026 Aufstehen): Befehle, Lehrpläne, Streuungen, Rauschen, Gewichte der
   Belohnungen und PPO, Zahl für Zahl gegen Pollens eigene Konfiguration (deren Dateien laufen dafür).
 - `tools/referenz/kollisionen.py`: Im Lauftraining kollidiert genau, was bei Pollen kollidiert. Bis 29.12.2026 hatte Kern 63
   Hüllen mehr. Der Schwerpunkt jedes Kopfteils wird einzeln gestreut wie bei Pollen, vorher nur der des Kopfstücks.

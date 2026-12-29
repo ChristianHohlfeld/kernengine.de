@@ -551,6 +551,12 @@ es dahin kam (16.12.2026):
   endeten nur in jeder zwölften bis dreizehnten Runde, dann alle 4088 zugleich): Kern begann alle Enten im
   Gleichtakt, Pollens Training versetzt sie (`init_at_random_ep_len`, Abschnitt 3). Behoben (`Env::stagger`).
   Ob der Gleichtakt die Streuung so schnell fallen ließ, ist nicht gemessen.
+- **Seither angeglichen** (29.12.2026, beide Läufe von null hatten es noch anders): Normierung nach jedem Schritt, die
+  Gelenkgeschwindigkeiten des Kritikers, Verspätung und Rauschen der IMU, was je Ente gleich bleibt, die Lehrpläne (eine Runde
+  zu früh). Die Zahlen des Aufstehrezepts selbst sind Pollens (`tools/referenz/rezept_soll.py --task standup`), Stand heute.
+  Ob eine dieser Stellen die Ursache war, zeigt erst ein neuer Lauf von null.
+- **Auch bei Pollen gelang es nicht immer:** Vor dem Rollen der Rückenlage fand das Aufstehen aus ihr ein Lauf von vier,
+  bei gleichwertigen Belohnungen (`mdp.py`, `set_random_ground_state`: „seed-lucky“). Dieses Rollen hat Kern von Anfang an.
 
 **Darum beginnt das Aufsteh-Training für den HD-1910 als `alpha_stand`** – so, wie Pollen Aufstehen dort
 holt, wo es fehlt: velstand ahmt `alpha_stand` nach. `kern_lehrer --task standup --warmstart-von

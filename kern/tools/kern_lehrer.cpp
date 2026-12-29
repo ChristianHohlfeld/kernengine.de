@@ -263,14 +263,14 @@ int print_collisions(const Options& o) {
   return 0;
 }
 
-/// --rezept [--task velocity]: what the task's recipe is, as JSON on stdout - the learner's settings, how an
+/// --rezept [--task velocity|standup]: what the task's recipe is, as JSON on stdout - the learner's settings, how an
 /// episode is varied and read, and the task's own numbers (Task::settings) at every round at which one of
 /// them changes. tools/referenz/rezept_soll.py holds it against Pollen's configuration.
 int print_recipe(const Options& o) {
   const Recipe r = recipe_for(o.task);
   const std::unique_ptr<Task> task = make_task(o.task);
   if (task->settings().empty()) {
-    std::fprintf(stderr, "kern_lehrer: the task %s does not say its numbers (--rezept: velocity)\n", o.task.c_str());
+    std::fprintf(stderr, "kern_lehrer: the task %s does not say its numbers (--rezept: velocity, standup)\n", o.task.c_str());
     return 2;
   }
   const PpoConfig& p = r.ppo;
@@ -1524,7 +1524,7 @@ int main(int argc, char** argv) {
                    "       kern_lehrer --trace policy.onnx --task standup --start front|back|sitting|standing|side [--befehle] [--runde N] [--zustand out.json]   a stand-up from one start; --befehle: the recipe's own commands, not the plain stand; --runde: the curricula as at iteration N; --zustand: every tick's state and terms (tools/referenz/aufstehen_soll.py)\n"
                    "       kern_lehrer --trace policy.onnx [--task jump] [--kommando vx,vy,wz] [--kontakte mujoco] [--profil hd1910] [--masse kg] [--gelenke]   one clean episode tick by tick (height, contacts, reward terms; --gelenke: the joints too)\n"
                    "       kern_lehrer --kollisionen [--task velocity]   what the task's duck can collide (JSON), for tools/referenz/kollisionen.py\n"
-                   "       kern_lehrer --rezept [--task velocity]   the recipe, number for number (JSON), for tools/referenz/rezept_soll.py\n"
+                   "       kern_lehrer --rezept [--task velocity|standup]   the recipe, number for number (JSON), for tools/referenz/rezept_soll.py\n"
                    "       kern_lehrer --kalibrieren bench1.csv,bench2.csv [--pruefen held.csv] [--profil start.json] [--out servo.json]\n"
                    "       kern_lehrer --abgleich robot.csv [--profil servo.json]   how far the simulation is from a robot log\n"
                    "       kern_lehrer --referenz ist.json [--policies dir] [--laufnetz net.onnx] [--pruefstand a.csv,b.csv] [--kontakte mujoco|warp] [--aktionen soll.json]   the Micro Duck as Kern simulates it (with --aktionen: the reference's actions open loop), for tools/referenz (docs/referenzvergleich.md); contact points as CPU MuJoCo picks them (the SOLL), or as MuJoCo Warp\n"
