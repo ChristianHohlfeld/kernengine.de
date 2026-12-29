@@ -227,6 +227,10 @@ class Checks(unittest.TestCase):
         self.assertIsNone(self.branch("netz/motion-0123abcd-500", "pruefung.txt"))
         self.assertFalse((self.root / "args").exists())
 
+    def test_before_the_first_training_there_is_nothing_to_say(self):
+        run = self.run_tool()
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

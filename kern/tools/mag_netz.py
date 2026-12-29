@@ -96,7 +96,7 @@ class Mag:
     def snapshots(self):
         """(created, round, file, job's folder, its configuration) of every kept round, oldest training first."""
         out = []
-        for name in os.listdir(self.jobs):
+        for name in os.listdir(self.jobs) if os.path.isdir(self.jobs) else ():   # (no folder: the service has had no job yet)
             folder = os.path.join(self.jobs, name)
             if not re.fullmatch(r"[0-9a-f-]{36}", name) or not os.path.isdir(folder):
                 continue
