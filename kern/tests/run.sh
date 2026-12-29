@@ -43,7 +43,23 @@ printf '%s\n' "${sources[@]}" | xargs -P "${KERN_JOBS:-$(nproc)}" -I{} bash -c '
 cpp_objects=()
 for f in "${sources[@]}"; do cpp_objects+=("$out/obj/$(echo "$f" | sed "s|/|_|g").o"); done
 "$cxx" -fsanitize=address,undefined "${cpp_objects[@]}" "${objects[@]}" -lm -o "$out/kern_tests"
-(cd "$here" && "$out/kern_tests" "$@")
+if [[ "${KERN_TEST_PARALLEL:-0}" == 1 && $# == 0 ]]; then
+  pids=()
+  for shard in 0 1 2 3; do
+    mkdir -p "$out/tmp-$shard"
+    (cd "$here" && TMPDIR="$out/tmp-$shard" "$out/kern_tests" --shard "$shard") > "$out/shard-$shard.log" 2>&1 &
+    pids+=("$!")
+  done
+  failed=0
+  for shard in 0 1 2 3; do
+    wait "${pids[$shard]}" || failed=1
+    cat "$out/shard-$shard.log"
+    grep -q '^ok   ' "$out/shard-$shard.log" || failed=1
+  done
+  if (( failed )); then exit 1; fi
+else
+  (cd "$here" && "$out/kern_tests" "$@")
+fi
 # Blueprints compiled as C++ must behave exactly like the interpreter.
 if [ $# -eq 0 ]; then
   core=()

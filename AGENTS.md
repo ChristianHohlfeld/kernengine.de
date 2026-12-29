@@ -11,6 +11,18 @@ Auf `main` laufen zwei Arbeitsstränge, die sich `main`, die CI und die Regeln t
 
 Wer an einem Strang arbeitet, schreibt dessen Abschnitt fort.
 
+## CI ab 29.12.2026
+
+Vor dem Merge müssen CI und Pollen-Referenz grün sein. Für den Trainingsstart auf einem festen
+Commit gelten dieselben Prüfungen für genau diesen Stand. Der mag-Auftrag muss die Startsperre
+auch auf dem Server bestehen. Der echte Trainer und sein WASM-Modul werden getrennt vom Studio gebaut.
+Die nativen Tests laufen vollständig in vier Prozessen, die Pollen-Prüfungen teilen sich einen Trainer.
+Die automatische Veröffentlichung einschließlich Update-Test, Kennungsvarianten, Skala, Konverter,
+Roboterdienst, Firmware, Murmel und Browser folgt im separaten CI-Nachlauf nach der grünen CI auf
+main. SpawnCity folgt dort ebenfalls der CI und prüft Änderungen am Spiel weiterhin im eigenen PR.
+Nur Artefakte des auslösenden Builds übernehmen. Rote Nachläufe beheben, vor der Veröffentlichung
+müssen die zugehörigen Prüfungen grün sein.
+
 ## Das Ziel (Ente)
 
 Chris' echte Micro Duck (Pollen Robotics' Entwurf, nachgebaut mit Feetech-HD-1910-Servos, 0,82 kg)
