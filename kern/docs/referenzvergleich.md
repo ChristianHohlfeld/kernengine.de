@@ -538,9 +538,9 @@ Stand vor dem 14.12.2026, mit derselben Rechnung gemessen: Der Akkuhalter fehlte
 mit ihm gingen hindurch), und Unterschenkel gegen Unterschenkel hatte Reibung 0 statt 1 – die Prüfung
 schlägt auf diesem Stand mit genau diesen drei Zeilen fehl.
 
-### Das Laufrezept, Zahl für Zahl
+### Das Lauf- und das Aufstehrezept, Zahl für Zahl
 
-`tools/referenz/rezept_soll.py MICRODUCK_RL MJLAB KERN_LEHRER` hält Pollens Konfiguration gegen das, womit Kern
+`tools/referenz/rezept_soll.py MICRODUCK_RL MJLAB KERN_LEHRER [--task standup]` hält Pollens Konfiguration gegen das, womit Kern
 trainiert (`kern_lehrer --rezept --task velocity`: die Zahlen, mit denen die Aufgabe selbst rechnet). Pollens Seite wird
 ausgeführt, nicht abgelesen: mjlabs `make_velocity_env_cfg`, dann Pollens `make_microduck_velocity_env_cfg` und
 `MicroduckRlCfg`, jede Klasse von mjlab dabei ein Datensatz ihrer Argumente. Verglichen werden PPO und Netze, die Kommandos,
@@ -548,6 +548,11 @@ jede Stufe jedes Lehrplans, Stöße, Reibung, Massen, Schwerpunkte samt Gliedern
 und die Gewichte der Belohnungen. Ein Term, den die Prüfung nicht kennt, ist ein Fehler: Eine neuere Fassung des Rezepts geht
 nicht unbemerkt durch. Nicht dabei: was vom Servo kommt (Reibung, Verspätung, Spannung, Rotor; das hält
 `kern/tools/pollen_pruefen.py` am Profil), und die Formeln der Belohnungen (nächster Abschnitt).
+
+Das Aufstehen (`--task standup`, seit 29.12.2026; davor prüfte das niemand): dazu die Mischung der Starts mit ihrem Lehrplan,
+ihre Höhen, die Gelenke und das Rauschen des Sitzens, die Neigung, das Rollen der Rückenlage, die Körperbefehle mit ihren
+unsymmetrischen Grenzen und die Lehrpläne von Stößen und Gewichten. Beim ersten Vergleich: 16 Einstellungen des Lerners, 86 Zahlen
+an 33 Runden, kein Unterschied. In einer veränderten Kopie von Pollens Datei findet die Prüfung jede der vier Änderungen.
 
 ### Die Belohnungen des Laufrezepts in beiden Simulatoren
 
