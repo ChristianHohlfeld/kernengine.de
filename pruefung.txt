@@ -1,0 +1,11 @@
+Netz velocity, Runde 6000 (Lauf 5939d1b2-81b3-56e6-872b-59def5eb7658), geprüft auf mag 2026-12-30 19:18 UTC
+Trainer 5976f021e8bcd88ff4902ce764ab44e2e3125d61: kern_lehrer --eval n.onnx --task velocity --profil robot.json
+
+n.onnx (clean robot, each command held 20 s, measured after 2 s)
+  stand    command +0.00 m/s +0.00 rad/s:  speed +0.000 m/s  yaw rate +0.000 rad/s  touchdowns 0.00 /s  upright after 20.0 s  self-contact ticks 0
+  forward  command +0.30 m/s +0.00 rad/s:  speed +0.116 m/s  yaw rate +0.088 rad/s  touchdowns 4.22 /s  upright after 20.0 s  self-contact ticks 0
+  turn     command +0.00 m/s +0.80 rad/s:  speed -0.000 m/s  yaw rate +0.867 rad/s  touchdowns 4.61 /s  upright after 20.0 s  self-contact ticks 0
+n.onnx (randomised as in training at its end: build, servos, sensors, start, pushes; its own commands; 32 episodes of up to 20 s; servos hd1910-chris)
+  falls 1 of 32, stood 632.6 of 640 s, self-contact ticks 36 (upright 34, in a fall's last second 2, else tilted)
+  tracking: speed error 0.158 m/s (commanded 0.190), yaw rate error 0.209 rad/s (commanded 0.343)
+verdict: FAIL (forward 0.116 m/s, under 0.15)
