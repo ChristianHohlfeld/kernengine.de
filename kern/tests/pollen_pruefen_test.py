@@ -41,10 +41,15 @@ class Departures(unittest.TestCase):
     def test_every_guess_about_the_robot_is_held(self):
         for key, value in (("robotHead", 0.38), ("robotHeadUp", 0.005), ("robotHeadForward", 0), ("robotMass", 0.8), ("robotHeadSpread", 0.045),
                            ("robotHeadPlace", 0.01), ("sensorDelayMax", 0.04), ("sensorFilter", 1), ("spreadStiffness", 0.1), ("frictionScaleMax", 1.5),
-                           ("delayMax", 0.04)):
+                           ("delayMax", 0.04), ("delayMin", 0.005)):
             with self.subTest(key):
                 self.assertEqual(len(self.failures(profile={key: value})), 1)
         self.assertEqual(len(tool.judge(WALK, {k: v for k, v in DUCK.items() if k != "robotHead"})[0]), 1)
+
+    def test_the_checked_duck_is_one_that_training_draws(self):
+        for change in ({"delayMin": 0.015}, {"delay": 0.035}):
+            with self.subTest(change):
+                self.assertIn("is checked with commands", " ".join(self.failures(profile=change)))
 
     def test_a_robot_nobody_measured_is_held(self):
         self.assertEqual(len(self.failures({"servo": "another"})), 1)

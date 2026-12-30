@@ -36,7 +36,7 @@
   "spreadFriction": 0,
   "spreadTorque": 0,
   "spreadArmature": 0.10000000149011612,
-  "delayMin": 0.015,
+  "delayMin": 0,
   "delayMax": 0.03,
   "voltage": 0,
   "voltageDrop": -1,
