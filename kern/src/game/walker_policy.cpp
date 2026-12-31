@@ -485,7 +485,7 @@ constexpr RobotNetwork kRobotNetworks[] = {
     {"hd1910", "velstand.onnx", "velstand_hd1910.onnx"},
     // The built duck (game::kBuiltDuck): these are the networks kern_robotd carries too (tools/microduck_netze.py holds the
     // two together). A better one that passed replaces its file here - and the simulated and the real duck both have it.
-    {"hd1910-heavy", "alpha_walking.onnx", "velocity_hd1910.onnx"},
+    {"hd1910-heavy", "alpha_walking.onnx", "velocity_hd1910-chris.onnx"},  // (trained on the duck as weighed)
     {"hd1910-heavy", "alpha_stand.onnx", "standup_hd1910.onnx"},
     {"hd1910-heavy", "velstand.onnx", "velstand_hd1910.onnx"},
 };
@@ -493,7 +493,8 @@ constexpr RobotNetwork kRobotNetworks[] = {
 
 namespace {
 constexpr WalkerNetworkChoice kNetworkChoices[] = {
-    {"alpha_walking.onnx", "velocity_hd1910.onnx", "Kern's walker for HD-1910 servos (passed)"},
+    {"alpha_walking.onnx", "velocity_hd1910-chris.onnx", "Kern's walker for the built duck as weighed (passed)"},
+    {"alpha_walking.onnx", "velocity_hd1910.onnx", "Kern's walker for HD-1910 servos, the model's weights (passed)"},
     {"alpha_walking.onnx", "alpha_walking.onnx", "Pollen's alpha_walking (XL330 servos)"},
     {"alpha_stand.onnx", "standup_hd1910_heavy.onnx", "Kern's stand-up network for a guessed 380 g head (not the built duck)"},
     {"alpha_stand.onnx", "standup_hd1910.onnx", "Kern's stand-up network for HD-1910 servos, the model's head (passed)"},

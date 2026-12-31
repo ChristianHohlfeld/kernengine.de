@@ -18665,8 +18665,9 @@ TEST(micro_duck_thrown_down_any_way_gets_up_again) {
 // takes this gait for a lift in 8 of the 40 walks (throws 6, 7, 8, 9, 10, 18, 20, 28): the walking duck
 // is paused, tips over and lies there under its walking command. (With Pollen's alpha_stand standing it,
 // 13.12.2026: 3 of 40 - 14, 17, 31.) Pollen's own networks on the XL330: 0 of 40. Hence "auto".
-// The two networks Kern's Lehrer trained for the HD-1910 (kern/policies/) as the alpha gait's, the way
-// kern_robotd has them - for as long as this lives: the registry is the process's, Pollen's networks are
+// The two networks Kern's Lehrer trained for the HD-1910 (kern/policies/) as the alpha gait's, the pair of the
+// robot "hd1910" (kern_robotd carried this pair until 31.12.2026; the built duck's own: the_built_duck_gets_up_stands_and_walks)
+// - for as long as this lives: the registry is the process's, Pollen's networks are
 // back for the tests after.
 struct LehrersWalkingNetwork {
   std::shared_ptr<const game::WalkerPolicy> pollens;
@@ -18791,7 +18792,7 @@ TEST(the_built_duck_is_the_same_one_everywhere) {
   CHECK(game::walker_network_files(game::kBuiltDuck).size() == 3);
   // A packaged game carries what its duck walks on - the pair of its gait - and nothing for a level without one.
   const json::Value packed = f.cmd(R"({"cmd":"packageText"})");
-  CHECK(packed["networks"].size() == 2 && packed["networks"][0].as_string() == "velocity_hd1910.onnx" && packed["networks"][1].as_string() == "standup_hd1910.onnx");
+  CHECK(packed["networks"].size() == 2 && packed["networks"][0].as_string() == "velocity_hd1910-chris.onnx" && packed["networks"][1].as_string() == "standup_hd1910.onnx");
   CHECK(f.cmd(R"({"cmd":"new","template":"basic"})")["ok"].as_bool() && f.cmd(R"({"cmd":"packageText"})")["networks"].size() == 0);
 }
 
@@ -18824,6 +18825,8 @@ TEST(the_built_duck_weighs_what_the_scale_said) {
 
 // The example level's duck on the networks it names, thrown down in any attitude, its head as heavy as training has it: it
 // gets up, stands, walks at the commanded 0.3 m/s, is shoved over and gets up again.
+// Measured 31.12.2026 over all 40 throws (KERN_DUCK_ALL), walking on velocity_hd1910-chris.onnx (run 5939d1b2, round 8000,
+// trained on this duck as weighed) and standing up on standup_hd1910.onnx: up 40, walks 40 (0.216 .. 0.222 m/s), up again 40.
 TEST(the_built_duck_gets_up_stands_and_walks) {
   const bool print = std::getenv("KERN_DUCK_PRINT") != nullptr;
   load_duck_policies();

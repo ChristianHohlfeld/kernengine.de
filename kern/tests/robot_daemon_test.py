@@ -1903,7 +1903,7 @@ def main():
         # the duck's weight (the panel's first start): kept with the checklist, beside what the walking network was
         # trained for (its file's robot_mass_kg) and what a duck with HD-1910 servos weighs (the profile)
         check(not ck["weight"] and "kg" not in sy["weight"], f"the duck is not weighed yet ({sy['weight']})")
-        check(sy["weight"]["network"] == "alpha_walking.onnx" and abs(float(sy["weight"]["trained"]) - 0.82) < 1e-6 and
+        check(sy["weight"]["network"] == "alpha_walking.onnx" and abs(float(sy["weight"]["trained"]) - 0.782) < 1e-6 and
               0.5 < sy["weight"]["min"] < sy["weight"]["max"] == 0.82, f"what the walking network was trained for and what the build weighs ({sy['weight']})")
         for bad in (0.2, 3, "0.8", None):
             check(not ws.op("weight", kg=bad)["ok"], f"a weight of {bad!r} is refused")

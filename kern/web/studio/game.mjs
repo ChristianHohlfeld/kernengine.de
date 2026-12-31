@@ -1177,7 +1177,7 @@ function defaultAmbientOcclusion() {
 
 
 /** The networks Kern trained itself (kern/policies/, docs/lehrer.md); all others are Pollen's. */
-const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "standup_hd1910.onnx", "standup_hd1910_heavy.onnx", "velstand_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
+const KERN_POLICIES = new Set(["play.onnx", "velocity_hd1910.onnx", "velocity_hd1910-chris.onnx", "standup_hd1910.onnx", "standup_hd1910_heavy.onnx", "velstand_hd1910.onnx"]);  // (a robot's own: game::walker_network_files)  // (jump.onnx: not shipped until trained again, kern/policies/README.md)
 
 /** Where the networks lie beside the page: the repository's own copies for its pages, the site's folders else. */
 const POLICY_BASES = () => /\/kern\/web\/studio\//.test(location.pathname) ? ["../../third_party/microduck/", "../../policies/"]

@@ -1525,7 +1525,7 @@ for (const viewport of [{width: 390, height: 844}, {width: 844, height: 390}]) {
     await alone.goto("file://" + file);
     await alone.waitForFunction(() => window.KernGame?.engine, null, {timeout: 120000});
     const carried = await alone.evaluate(() => Object.keys(globalThis.KERN_NETWORKS || {}).filter(f => !(window.KernGame.engine.result(window.KernGame.engine.e.kern_studio_pending_policies()) || []).includes(f)));
-    check(JSON.stringify(carried) === '["velocity_hd1910.onnx","standup_hd1910.onnx"]', `a packaged Micro Duck carries the networks it walks on, and has them (${carried})`);
+    check(JSON.stringify(carried) === '["velocity_hd1910-chris.onnx","standup_hd1910.onnx"]', `a packaged Micro Duck carries the networks it walks on, and has them (${carried})`);
     await alone.close();
     fs.rmSync(file);
   }
