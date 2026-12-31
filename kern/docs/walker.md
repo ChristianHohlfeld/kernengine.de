@@ -550,7 +550,7 @@ Aktionsverarbeitung (`actions: robot`) wie unter `kern_robotd`:
 
 | Rolle | Datei in `kern/policies` |
 |---|---|
-| Laufen (`alpha_walking`) | `velocity_hd1910.onnx` |
+| Laufen (`alpha_walking`) | `velocity_hd1910-chris.onnx` (auf dieser Ente trainiert: Lauf `5939d1b2`, Runde 8000; seit 31.12.2026, vorher `velocity_hd1910.onnx`) |
 | Aufstehen und Stehen (`alpha_stand`) | `standup_hd1910.onnx` |
 | ein Netz (`velstand`, wählbar) | `velstand_hd1910.onnx` |
 

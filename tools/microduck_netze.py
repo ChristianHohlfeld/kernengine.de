@@ -93,7 +93,7 @@ def main():
     for c in carried:
         if not os.path.isfile(os.path.join(ROOT, "kern", c)):
             errors.append(f"kern_robotd_networks.S names kern/{c}, which is not there")
-    for own, task in (("velocity_hd1910.onnx", b"velocity"), ("standup_hd1910.onnx", b"standup"), ("standup_hd1910_heavy.onnx", b"standup"), ("velstand_hd1910.onnx", b"velstand")):
+    for own, task in (("velocity_hd1910.onnx", b"velocity"), ("velocity_hd1910-chris.onnx", b"velocity"), ("standup_hd1910.onnx", b"standup"), ("standup_hd1910_heavy.onnx", b"standup"), ("velstand_hd1910.onnx", b"velstand")):
         path = os.path.join(OWN, own)
         if os.path.isfile(path):
             data = open(path, "rb").read()

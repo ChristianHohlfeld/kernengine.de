@@ -51,7 +51,7 @@ Ergebnis: `src/game/micro_duck_model.inc`, `src/game/micro_duck_velstand.inc` un
 **Jedes Netz gibt es einmal.** Pollens Satz liegt nur hier, Kerns eigene Netze nur in `kern/policies/`.
 Die Website, der Installer des Roboters und der Lehrer kopieren beim Bauen von hier; eingebaut sind
 `velstand.onnx` (`src/game/micro_duck_velstand.inc`, von `tools/micro_duck_import.py`), das Manifest
-und der Hand-Detektor; nur in `kern_robotd` zusätzlich Kerns `velocity_hd1910.onnx`,
+und der Hand-Detektor; nur in `kern_robotd` zusätzlich Kerns `velocity_hd1910-chris.onnx`,
 `standup_hd1910.onnx` und `velstand_hd1910.onnx` aus `kern/policies/` (dort statt Pollens `velstand.onnx`) (`tools/kern_robotd_networks.S` liest die Dateien beim Bauen, ohne Kopie). `tools/microduck_netze.py --check` (in der CI) prüft, dass jede Datei mit
 ihrer SHA-256 in dieser Tabelle steht, die eingebauten Kopien gleich sind und nirgends sonst ein
 `.onnx` liegt; dass die eingebauten Gewichte von velstand bitgleich sind, prüft der Test

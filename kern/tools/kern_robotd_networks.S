@@ -2,8 +2,9 @@
 // repository, byte for byte, read by the assembler when the daemon is built (build_robotd.sh; the paths
 // are under kern/). Nothing else carries them: Kern Studio and the web build load networks as files.
 //
-//   kern_robotd_walking  kern/policies/velocity_hd1910.onnx: the walking network Kern's Lehrer trained
-//                        for the duck with HD-1910 servos - the alpha gait's alpha_walking.onnx
+//   kern_robotd_walking  kern/policies/velocity_hd1910-chris.onnx: the walking network Kern's Lehrer trained
+//                        for the built duck as weighed (782 g, HD-1910 servos) - the alpha gait's
+//                        alpha_walking.onnx
 //   kern_robotd_stand    kern/policies/standup_hd1910.onnx: the stand-up network Kern's Lehrer trained
 //                        for the same duck - the alpha gait's alpha_stand.onnx: it stands and gets the duck up
 //                        after a fall
@@ -16,7 +17,7 @@
     .balign 16
     .globl kern_robotd_walking
 kern_robotd_walking:
-    .incbin "policies/velocity_hd1910.onnx"
+    .incbin "policies/velocity_hd1910-chris.onnx"
 kern_robotd_walking_end:
     .balign 16
     .globl kern_robotd_stand
