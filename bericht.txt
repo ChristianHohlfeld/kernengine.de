@@ -1,4 +1,4 @@
-Bericht von mag, 2026-12-31 06:59:39 UTC
+Bericht von mag, 2026-12-31 07:09:46 UTC
 Checkout: 50b1651a2b1859cbf055c0c2e0b72a2ff0c5d743
 Trainer gebaut: 5976f021e8bcd88ff4902ce764ab44e2e3125d61
 
@@ -7,21 +7,21 @@ Trainer gebaut: 5976f021e8bcd88ff4902ce764ab44e2e3125d61
 == Aktueller Lauf (/v1/current, ohne das Netz)
 {
  "id": "5939d1b2-81b3-56e6-872b-59def5eb7658",
- "state": "stopping",
- "message": "Saving the last training iteration",
+ "state": "stopped",
+ "message": "Stopped; latest network and checkpoint kept",
  "stats": {
-  "iteration": 8520,
-  "steps": 837550080,
-  "episodes": 86,
-  "meanReturn": 131.9963836669922,
-  "meanLength": 986.2907104492188,
-  "meanStd": 0.133589506149292,
-  "collectSeconds": 13.515892544,
-  "learnSeconds": 4.242270522,
-  "sps": 5535.707698743574,
-  "snapshot": false
+  "iteration": 8521,
+  "steps": 837648384,
+  "episodes": 89,
+  "meanReturn": 132.2510223388672,
+  "meanLength": 992.05615234375,
+  "meanStd": 0.13333146274089813,
+  "collectSeconds": 13.09691058,
+  "learnSeconds": 3.990175553,
+  "sps": 5753.1166656992,
+  "snapshot": true
  },
- "networkIteration": 8500,
+ "networkIteration": 8521,
  "workers": 56,
  "gpus": 2,
  "total": 50000,
@@ -35,23 +35,23 @@ Trainer gebaut: 5976f021e8bcd88ff4902ce764ab44e2e3125d61
 
 == GPUs
 =================================== Temperature ====================================
-GPU[0]		: Temperature (Sensor edge) (C): 30.0
-GPU[0]		: Temperature (Sensor junction) (C): 34.0
-GPU[0]		: Temperature (Sensor memory) (C): 32.0
+GPU[0]		: Temperature (Sensor edge) (C): 25.0
+GPU[0]		: Temperature (Sensor junction) (C): 28.0
+GPU[0]		: Temperature (Sensor memory) (C): 28.0
 GPU[0]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[0]		: Temperature (Sensor HBM 3) (C): 0.0
-GPU[1]		: Temperature (Sensor edge) (C): 33.0
-GPU[1]		: Temperature (Sensor junction) (C): 35.0
-GPU[1]		: Temperature (Sensor memory) (C): 38.0
+GPU[1]		: Temperature (Sensor edge) (C): 27.0
+GPU[1]		: Temperature (Sensor junction) (C): 28.0
+GPU[1]		: Temperature (Sensor memory) (C): 32.0
 GPU[1]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 2) (C): 0.0
 GPU[1]		: Temperature (Sensor HBM 3) (C): 0.0
 GPU[2]		: Temperature (Sensor edge) (C): 27.0
 GPU[2]		: Temperature (Sensor junction) (C): 28.0
-GPU[2]		: Temperature (Sensor memory) (C): 34.0
+GPU[2]		: Temperature (Sensor memory) (C): 33.0
 GPU[2]		: Temperature (Sensor HBM 0) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 1) (C): 0.0
 GPU[2]		: Temperature (Sensor HBM 2) (C): 0.0
@@ -66,9 +66,9 @@ GPU[1]		: Average Graphics Package Power (W): N/A
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: get_power_avg, Not supported on the given system
 GPU[2]		: Average Graphics Package Power (W): N/A
-GPU[0]		: GPU use (%): 22
+GPU[0]		: GPU use (%): 0
 GPU[0]		: GFX Activity: 0
-GPU[1]		: GPU use (%): 19
+GPU[1]		: GPU use (%): 0
 GPU[1]		: GFX Activity: 0
 GPU[2]		: GPU use (%): 0
 GPU[2]		: GFX Activity: 0
@@ -112,10 +112,6 @@ training velocity: 4096 envs on 56 threads, 24 steps each per iteration, physics
 KERN_PROGRESS {"iteration":1,"steps":98304,"episodes":2151,"meanReturn":-0.4238395392894745,"meanLength":19.979080200195312,"meanStd":0.9936014413833618,"collectSeconds":10.338265557,"learnSeconds":4.154146462,"sps":6783.135883186347,"snapshot":false}
 it     1        14 s  return  -0.424  len  20.0  value  0.0460  std 0.994  lr 2.0e-04   6783 steps/s (collect 10.34s, learn 4.15s)
 ...
-it  8501    139353 s  return 127.499  len 959.9  value  0.0964  std 0.135  lr 1.7e-04   5831 steps/s (collect 12.51s, learn 4.35s)
-KERN_PROGRESS {"iteration":8501,"steps":835682304,"episodes":96,"meanReturn":127.4988021850586,"meanLength":959.8854370117188,"meanStd":0.1345977634191513,"collectSeconds":12.505342926,"learnSeconds":4.354221724,"sps":5830.755540891146,"snapshot":false}
-it  8502    139371 s  return 128.311  len 960.2  value  0.0696  std 0.135  lr 1.7e-04   5819 steps/s (collect 12.72s, learn 4.17s)
-KERN_PROGRESS {"iteration":8502,"steps":835780608,"episodes":102,"meanReturn":128.31076049804688,"meanLength":960.2451171875,"meanStd":0.13452330231666565,"collectSeconds":12.722616487,"learnSeconds":4.172432757,"sps":5818.509231922544,"snapshot":false}
 it  8503    139389 s  return 132.048  len 986.3  value  0.0857  std 0.135  lr 1.7e-04   5781 steps/s (collect 12.77s, learn 4.24s)
 KERN_PROGRESS {"iteration":8503,"steps":835878912,"episodes":95,"meanReturn":132.0483856201172,"meanLength":986.3052368164062,"meanStd":0.13473650813102722,"collectSeconds":12.767017707,"learnSeconds":4.237761974,"sps":5780.962873034943,"snapshot":false}
 it  8504    139407 s  return 130.172  len 975.8  value  0.0720  std 0.134  lr 1.7e-04   5954 steps/s (collect 12.55s, learn 3.96s)
@@ -152,3 +148,7 @@ it  8519    139681 s  return 132.459  len 991.2  value  0.0637  std 0.134  lr 1.
 KERN_PROGRESS {"iteration":8519,"steps":837451776,"episodes":90,"meanReturn":132.45925903320312,"meanLength":991.1555786132812,"meanStd":0.13369444012641907,"collectSeconds":13.659926573,"learnSeconds":4.086550824,"sps":5539.352841743008,"snapshot":false}
 it  8520    139700 s  return 131.996  len 986.3  value  0.0665  std 0.134  lr 2.6e-04   5536 steps/s (collect 13.52s, learn 4.24s)
 KERN_PROGRESS {"iteration":8520,"steps":837550080,"episodes":86,"meanReturn":131.9963836669922,"meanLength":986.2907104492188,"meanStd":0.133589506149292,"collectSeconds":13.515892544,"learnSeconds":4.242270522,"sps":5535.707698743574,"snapshot":false}
+it  8521    139718 s  return 132.251  len 992.1  value  0.0559  std 0.133  lr 1.7e-04   5753 steps/s (collect 13.10s, learn 3.99s)
+KERN_PROGRESS {"iteration":8521,"steps":837648384,"episodes":89,"meanReturn":132.2510223388672,"meanLength":992.05615234375,"meanStd":0.13333146274089813,"collectSeconds":13.09691058,"learnSeconds":3.990175553,"sps":5753.1166656992,"snapshot":true}
+stopped at iteration 8521
+wrote /var/lib/kern-lehrer/jobs/5939d1b2-81b3-56e6-872b-59def5eb7658/network.onnx
