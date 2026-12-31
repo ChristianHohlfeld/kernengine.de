@@ -323,15 +323,15 @@ if (part !== "access") {
   // The weight: beside what the walking network was trained for; a slip of the key is refused; the tick stays after a reload of the overview.
   let w = await step("Weighed");
   check(!w.done && await page.$eval("#rbWeight", e => e.value) === "", "not weighed yet");
-  check(/trained for 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)) && /0\.782 kg – 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)),
+  check(/trained for 0\.782 kg/.test(await page.$eval("#rbStart", e => e.textContent)) && /0\.782 kg – 0\.82 kg/.test(await page.$eval("#rbStart", e => e.textContent)),
         "the weight step says what the walking network was trained for and what the build weighs");
   await page.fill("#rbWeight", "84");
   await page.click("#rbWeightSave");
   check(await until(async () => /between 0\.5 and 1\.5/.test(await page.locator("#toast").textContent())), "84 kg is refused, with the reason");
   await page.fill("#rbWeight", "0,843");   // (a German comma)
   await page.click("#rbWeightSave");
-  check(await until(async () => /\+23 g \(2\.8 %\)/.test(await page.$eval("#rbStart", e => e.textContent)), 15000) && await page.$eval("#rbWeight", e => e.value) === "843" && !(await step("Weighed")).done,
-        "the difference to the trained weight is said: +23 g (2.8 %) - and where it sits is still open");
+  check(await until(async () => /\+61 g \(7\.8 %\)/.test(await page.$eval("#rbStart", e => e.textContent)), 15000) && await page.$eval("#rbWeight", e => e.value) === "843" && !(await step("Weighed")).done,
+        "the difference to the trained weight is said: +61 g (7.8 %) - and where it sits is still open");
   // Where it sits: with the same scale under the front of its feet, the duck stiff in its standing pose. The step leads through it
   // with a picture; what came of it is said in millimetres, with what to do - and the training for this duck is one press away.
   check(await page.locator("#rbStart svg.rb-balance").isVisible() && (await page.$$eval("#rbStart .rb-how li", l => l.length)) >= 4, "how to measure it, with a picture");
