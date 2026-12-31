@@ -225,8 +225,8 @@ Prüfung, nicht dem Servo.
 
 ## 8. Trainieren
 
-**Das Laufnetz für die HD-1910-Ente ist fertig:** `kern/policies/velocity_hd1910.onnx` (mags Lauf, Runde
-19 500; geprüft: steht, läuft 0,240 m/s bei 0,3, dreht 0,791 rad/s bei 0,8, fällt in 0 von 32 gestreuten
+**Das Laufnetz für die gebaute Ente ist fertig:** `kern/policies/velocity_hd1910-chris.onnx` (mags Lauf `5939d1b2`, Runde
+8000, auf der gewogenen Ente trainiert; geprüft: steht, läuft 0,218 m/s bei 0,3, dreht 0,789 rad/s bei 0,8, fällt in 1 von 32 gestreuten
 Episoden). mag trainiert zurzeit nicht (docs/lehrer-mag.md, „Der Dauerauftrag“).
 
 Neu trainiert wird nur, wenn Schritt 6 oder 7 es verlangt – **im Studio**:
@@ -266,7 +266,7 @@ Von Hand prüfen: `kern_lehrer --eval n.onnx --task velocity --profil hd1910 [--
 
 **Zu kopieren ist nichts.** `kern_robotd` trägt die Netze für diese Ente in sich und läuft ohne Zutun
 in der **Gangart alpha** (seit 27.12.2026), auf denselben Dateien wie die simulierte Ente (docs/walker.md, „Eine Ente,
-überall“): das Laufnetz (`velocity_hd1910.onnx`) und das Aufsteh-Netz (`standup_hd1910.onnx`), beide vom Lehrer für
+überall“): das Laufnetz (`velocity_hd1910-chris.onnx`, auf der gewogenen Ente trainiert) und das Aufsteh-Netz (`standup_hd1910.onnx`), beide vom Lehrer für
 HD-1910 trainiert. Im
 Panel steht unter „Laufen (Kern-Regler)“ die Gangart **alpha**; „Pause beim Hochheben“ bleibt auf „automatisch“: an im
 Stand, aus, solange das Laufnetz läuft.

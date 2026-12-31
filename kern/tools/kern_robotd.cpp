@@ -820,7 +820,7 @@ class Daemon {
   /// The robot's policy set (micro_duck_manifest). Three of its networks the daemon carries itself, so a
   /// duck without a single file walks, stands and gets up - the three Kern's Lehrer trained for the HD-1910
   /// duck (tools/kern_robotd_networks.S): velstand (kern/policies/velstand_hd1910.onnx: walks, stands and
-  /// gets up), and the alpha gait's pair, alpha_walking (velocity_hd1910.onnx) and alpha_stand
+  /// gets up), and the alpha gait's pair, alpha_walking (velocity_hd1910-chris.onnx) and alpha_stand
   /// (standup_hd1910.onnx). The others come from --policies: Pollen's microduck-policies files and Kern's,
   /// as kern/third_party/microduck holds them.
   std::string policies_dir = "/opt/kern-robot/policies";

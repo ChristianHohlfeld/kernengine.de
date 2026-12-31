@@ -471,7 +471,7 @@ Abweichung 0).
 überall“): ein Netz läuft, das andere steht und steht auf
 (`standup_hd1910.onnx`). Die andere Gangart, velstand, ist ein Netz für alles; mit einem Kopf ab etwa 380 g kippt es in
 der Simulation nach hinten (docs/eigene-ente.md). Eine im Panel gewählte Gangart bleibt. Alle drei Netze trägt `kern_robotd`
-in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910.onnx`,
+in sich: `tools/kern_robotd_networks.S` liest beim Bauen `kern/policies/velocity_hd1910-chris.onnx` (das auf der gewogenen Ente trainierte Laufnetz),
 `standup_hd1910.onnx` und `velstand_hd1910.onnx`, dieselben Dateien, auf denen die simulierte Ente läuft; eine
 zweite Kopie gibt es nicht. Auch mit leerem `--policies` läuft die Ente, steht und steht auf.
 
